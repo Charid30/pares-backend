@@ -27,6 +27,7 @@ const ALLOWED_SUBFOLDERS = new Set([
   'conventions/stages',        // conventions des demandes de stage
   'conventions/renouvellements', // conventions des renouvellements
   'attestations',              // attestations de stage
+  'signatures-drh',            // signature et cachet du profil DRH (jamais servis au public)
   'temp',
   'renouvellements',           // lettres de renouvellement
   'documents-stage',           // ancien dossier (conventions jointes après coup, attestations)
