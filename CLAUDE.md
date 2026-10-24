@@ -166,7 +166,11 @@ pares-frontend/src/features/dashboard/
      Christine) — ils peuvent fixer la date de début → **En cours** si la date est arrivée, sinon **Accepté**, avec le
      message au candidat « Votre stage commence dans X jours ». Les approbateurs ne joignent pas de convention.
   5. EXPIRE → rapport → TERMINE.
-  - **Refus** (motif + pièces non conformes) possible **tant que la convention n'est pas jointe** (bloqué ensuite côté serveur).
+  - **Refus** (motif + pièces non conformes) possible **tant que la convention n'est pas jointe** (bloqué ensuite côté serveur) :
+    En attente, **En traitement**, En cours de programmation — l'agent vérifie les pièces avant d'approuver ou de rejeter.
+    Écran agent : `peutEtreRejete` (même liste que `STATUTS_AVANT_CONVENTION`) ; vue globale RH « Approuvé » : REJETE autorisé.
+  - **Transfert** vers une autre direction (permission TRANSFERER) **sans approbation préalable**, dès En attente /
+    **En traitement** et jusqu'à Accepté ; le statut est conservé (`transfererStage`, écran : `peutTransfererStatut`).
   - L'admin garde le raccourci : accepter directement avec la convention.
   - Notifications au candidat (in-app + push) à chaque étape ; **relance des agents** (`stageRelanceJob`) : demandes
     bloquées depuis 7 jours en traitement (approbateurs) ou en programmation (RH), au plus une fois par semaine,
