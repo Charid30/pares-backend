@@ -134,7 +134,13 @@ pares-frontend/src/features/dashboard/
 - Recherche : la barre « Rechercher… » du header admin diffuse le terme via `SearchService` (`term$`) ;
   les pages s'y abonnent (pas de champ de recherche local).
 - Charte : rouge SONABHY `#c0392b` (survol `#96281b`), en-tête de modal en dégradé
-  `linear-gradient(135deg, #c0392b, #96281b)`. **Pas de violet.** Boutons compacts (`text-xs`, `py-2 px-3`).
+  `linear-gradient(135deg, #c0392b, #96281b)`. **Pas de violet** (retiré partout le 2026-10-25) **ni de vert-bleu** pour
+  les éléments d'action : boutons, en-têtes, champs actifs, filtres → rouge SONABHY ; étiquettes informatives → gris ;
+  couleurs de catégorie (type de stage, catégories d'aides / d'offres, « Rapport soumis ») → `sky`. Les pastilles de
+  statut gardent leur code (vert succès, orange attente, rouge refus…). Boutons compacts (`text-xs`, `py-2 px-3`) sur
+  ordinateur ; sur téléphone / tablette, zones tactiles de 44 px (`min-h-[44px] lg:min-h-[36px]`), survol seulement à la
+  souris (`[@media(hover:hover)]:hover:`), contour au clavier (`focus-visible:ring-2 focus-visible:ring-[#c0392b]`).
+  Titres `h1`–`h6` sur fond coloré : `text-white` explicite (la règle globale de `styles.css` les met en `text-gray-900`).
 - Pages liste (modèle : `admin/stages/stages-list`) : en-tête avec bouton **[Filtres]** (icône entonnoir,
   panneau déroulant + badge du nombre de filtres actifs) et menu **[Exporter ▾]** ; cartes `app-stat-card` ;
   onglets de vue au-dessus du tableau ; ligne discrète de rappel des filtres actifs.
