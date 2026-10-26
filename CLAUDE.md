@@ -136,8 +136,13 @@ pares-frontend/src/features/dashboard/
 - Charte : rouge SONABHY `#c0392b` (survol `#96281b`), en-tête de modal en dégradé
   `linear-gradient(135deg, #c0392b, #96281b)`. **Pas de violet** (retiré partout le 2026-10-25) **ni de vert-bleu** pour
   les éléments d'action : boutons, en-têtes, champs actifs, filtres → rouge SONABHY ; étiquettes informatives → gris ;
-  couleurs de catégorie (type de stage, catégories d'aides / d'offres, « Rapport soumis ») → `sky`. Les pastilles de
-  statut gardent leur code (vert succès, orange attente, rouge refus…). Boutons compacts (`text-xs`, `py-2 px-3`) sur
+  couleurs de catégorie (type de stage, catégories d'aides / d'offres) → `sky`.
+- **Couleurs de statut : une seule référence**, `core/constants/statuts.ts` (`classesStatut(statut, format)` ; formats
+  `pastille`, `pastilleBordure`, `bordureCouleur`, `point`, `texte`). Un statut = une couleur dans toute l'application :
+  attente (ambre) → examen (bleu ciel) → approuvé / en programmation (indigo) → validé / accepté (vert) → en stage /
+  prolongé (bleu) → terminé / expiré / annulé (gris) ; suspendu (orange) ; refusé (rouge). Les écrans gardent leurs
+  libellés, jamais leur propre table de couleurs. Nouveau statut côté serveur → l'ajouter à `TON_PAR_STATUT` et à la liste
+  de `statuts.spec.ts` (sinon il s'affiche en gris). Boutons compacts (`text-xs`, `py-2 px-3`) sur
   ordinateur ; sur téléphone / tablette, zones tactiles de 44 px (`min-h-[44px] lg:min-h-[36px]`), survol seulement à la
   souris (`[@media(hover:hover)]:hover:`), contour au clavier (`focus-visible:ring-2 focus-visible:ring-[#c0392b]`).
   Titres `h1`–`h6` sur fond coloré : `text-white` explicite (la règle globale de `styles.css` les met en `text-gray-900`).
