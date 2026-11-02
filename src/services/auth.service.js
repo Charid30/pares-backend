@@ -1,7 +1,7 @@
 // src/services/auth.service.js
 const crypto = require('crypto');
 const { Op } = require('sequelize');
-const { User, Candidat, Role, Agent, UserAgent, Permission, PasswordResetToken, Service, Direction, AuditLog } = require('../models');
+const { User, Candidat, Role, Agent, UserAgent, Permission, PasswordResetToken, Service, Direction, AuditLog, ProfilDrh } = require('../models');
 const { generateToken } = require('../utils/jwt.util');
 const { sendPasswordResetEmail } = require('./email.service');
 const { getAgentDirections } = require('../utils/agentDirections.util');
@@ -382,6 +382,9 @@ const login = async (identifier, password, rememberMe = false, ip = null) => {
   const lectureGlobaleModules = await computeLectureGlobaleModules(effective.rolesDetails);
   const globalActionPermissions = await computeGlobalActionPermissions(effective.rolesDetails);
 
+  // Profil DRH (signataire) ; une erreur (ex. migration pas encore passée) ne doit jamais bloquer la connexion
+  const etatDrh = await drhService.getEtat({ userId: user.idusers, agentId: agent?.idagents }).catch(() => null);
+
   // Générer le token JWT — durée selon "se souvenir de moi"
   const tokenExpiry = rememberMe ? '24h' : (require('../config/env').JWT_EXPIRES_IN || '8h');
   const token = generateToken({
@@ -399,9 +402,9 @@ const login = async (identifier, password, rememberMe = false, ip = null) => {
     user: {
       idusers: user.idusers,
       username: user.username,
-      email: user.candidat ? user.candidat.email : (agent ? agent.email : null),
-      nom:    agent ? agent.nom    : (user.candidat ? user.candidat.nom    : null),
-      prenom: agent ? agent.prenom : (user.candidat ? user.candidat.prenom : null),
+      email: user.candidat ? user.candidat.email : (agent ? agent.email : etatDrh?.email ?? null),
+      nom:    agent ? agent.nom    : (user.candidat ? user.candidat.nom    : etatDrh?.nom ?? null),
+      prenom: agent ? agent.prenom : (user.candidat ? user.candidat.prenom : etatDrh?.prenom ?? null),
       matricule: agent ? agent.matricule : null,
       role: user.role.accronyme,
       roleId: user.role.idrole,
@@ -411,8 +414,7 @@ const login = async (identifier, password, rememberMe = false, ip = null) => {
       lectureGlobaleModules,
       globalActionPermissions,
       directions: getAgentDirections(agent),
-      // Profil DRH (signataire) ; une erreur (ex. migration pas encore passée) ne doit jamais bloquer la connexion
-      drh: agent ? await drhService.getEtatAgent(agent.idagents).catch(() => null) : null,
+      drh: etatDrh,
     },
     candidat: user.candidat,
     agent: agent,
@@ -499,7 +501,7 @@ const getProfile = async (userId) => {
     permissions,
     lectureGlobaleModules,
     directions: getAgentDirections(agent),
-    drh: agent ? await drhService.getEtatAgent(agent.idagents).catch(() => null) : null,
+    drh: await drhService.getEtat({ userId: user.idusers, agentId: agent?.idagents }).catch(() => null),
   };
 };
 
@@ -517,7 +519,14 @@ const findUserByEmail = async (email) => {
     if (user) return user;
   }
 
-  // 2. Chercher dans la table agents
+  // 2. Compte du DRH titulaire (sans profil agent)
+  const profilDrh = await ProfilDrh.findOne({ where: { email } }).catch(() => null);
+  if (profilDrh?.user_idusers) {
+    const user = await User.findOne({ where: { idusers: profilDrh.user_idusers, ...notDeleted } });
+    if (user) return user;
+  }
+
+  // 3. Chercher dans la table agents
   const agent = await Agent.findOne({ where: { email, ...notDeleted } });
   if (agent) {
     const userAgent = await UserAgent.findOne({ where: { agents_idagents: agent.idagents } });
@@ -584,6 +593,7 @@ const forgotPassword = async (email) => {
     if (ua) {
       const agent = await Agent.findByPk(ua.agents_idagents);
       if (agent) prenom = agent.prenom;
+      else if (user.idusers) prenom = (await ProfilDrh.findOne({ where: { user_idusers: user.idusers } }).catch(() => null))?.prenom || prenom;
     }
   }
 

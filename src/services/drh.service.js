@@ -2,18 +2,18 @@
 // Profil DRH : signataire unique des conventions et attestations de stage.
 //
 // Règles (validées avec l'administration le 2026-10-23) :
-//   - Profil UNIQUE (table profil_drh, ligne id = 1) attribué par l'admin ; le nommer sur un autre agent le
-//     retire du précédent. La signature est personnelle (effacée au changement de titulaire) ; le cachet est
-//     celui de la DRH (conservé).
+//   - Profil UNIQUE (table profil_drh, ligne id = 1) : un COMPTE DÉDIÉ créé par l'admin (rôle DRH, sans profil
+//     agent). En créer un nouveau supprime le précédent. La signature est personnelle (effacée au changement de
+//     titulaire) ; le cachet est celui de la DRH (conservé).
 //   - À sa connexion, le titulaire doit déposer sa signature et le cachet s'ils manquent (etapesRequises).
 //   - Intérim : nommé par le DRH titulaire ou l'admin, sur une période précise (dates incluses), un seul à la
-//     fois. Pendant la période, SEUL l'intérimaire signe, avec sa propre signature (déposée à sa connexion)
-//     et le cachet de la DRH.
+//     fois. Il garde son compte agent. Pendant la période, SEUL l'intérimaire signe, avec sa propre signature
+//     (déposée à sa connexion) et le cachet de la DRH.
 //   - Les images (PNG à fond transparent, préparées par le navigateur) sont rangées dans
 //     uploads/signatures-drh/ ; seul leur propriétaire peut les afficher. Remplacer une image déjà déposée
 //     demande le mot de passe.
 const { Op } = require('sequelize');
-const { ProfilDrh, InterimDrh, Agent, User, Direction } = require('../models');
+const { ProfilDrh, InterimDrh, Agent, User, Role, Direction, sequelize } = require('../models');
 const fileStorage = require('../utils/fileStorage.util');
 const auditService = require('./audit.service');
 
@@ -49,32 +49,40 @@ const getInterimEnCours = () => {
 
 /**
  * Signataire actif aujourd'hui : l'intérimaire pendant son intérim, sinon le titulaire.
- * @returns {Promise<{ type: 'TITULAIRE'|'INTERIM', agentId: number, signature_path: string|null,
- *   cachet_path: string|null } | null>}
+ * @returns {Promise<{ type: 'TITULAIRE'|'INTERIM', userId: number|null, agentId: number|null, nom: string,
+ *   titre: string|null, signature_path: string|null, cachet_path: string|null } | null>}
  */
 const getSignataireActif = async () => {
   const profil = await getProfil();
   const interim = await getInterimEnCours();
   if (interim) {
-    return { type: 'INTERIM', agentId: interim.agent_idagents, signature_path: interim.signature_path, cachet_path: profil.cachet_path };
+    const agent = await Agent.findByPk(interim.agent_idagents);
+    return {
+      type: 'INTERIM', userId: null, agentId: interim.agent_idagents, nom: nomAgent(agent), titre: null,
+      signature_path: interim.signature_path, cachet_path: profil.cachet_path,
+    };
   }
-  if (!profil.agent_idagents) return null;
-  return { type: 'TITULAIRE', agentId: profil.agent_idagents, signature_path: profil.signature_path, cachet_path: profil.cachet_path };
+  if (!profil.user_idusers) return null;
+  return {
+    type: 'TITULAIRE', userId: profil.user_idusers, agentId: null, nom: nomAgent(profil), titre: profil.titre,
+    signature_path: profil.signature_path, cachet_path: profil.cachet_path,
+  };
 };
 
 /**
- * État DRH de l'agent connecté (renvoyé à la connexion et par /auth/profile).
+ * État DRH de l'utilisateur connecté (renvoyé à la connexion et par /auth/profile) : titulaire par son compte,
+ * intérimaire par son profil agent.
  * @returns {Promise<null | { estTitulaire: boolean, interim: object|null, estSignataireActif: boolean,
- *   etapesRequises: ('SIGNATURE'|'CACHET')[] }>}
+ *   etapesRequises: ('SIGNATURE'|'CACHET')[], nom?: string, prenom?: string, email?: string }>}
  */
-const getEtatAgent = async (agentId) => {
-  if (!agentId) return null;
+const getEtat = async ({ userId = null, agentId = null }) => {
+  if (!userId && !agentId) return null;
   const profil = await getProfil();
-  const estTitulaire = profil.agent_idagents === agentId;
+  const estTitulaire = !!userId && profil.user_idusers === userId;
   const jour = aujourdhui();
-  const interim = await InterimDrh.findOne({
+  const interim = agentId ? await InterimDrh.findOne({
     where: { agent_idagents: agentId, arreteLe: null, dateDebut: { [Op.lte]: jour }, dateFin: { [Op.gte]: jour } },
-  });
+  }) : null;
   if (!estTitulaire && !interim) return null;
 
   const interimEnCours = estTitulaire ? await getInterimEnCours() : interim;
@@ -89,6 +97,7 @@ const getEtatAgent = async (agentId) => {
     // Pendant un intérim, seul l'intérimaire signe
     estSignataireActif: interim ? true : (estTitulaire && !interimEnCours),
     etapesRequises: [...new Set(etapesRequises)],
+    ...(estTitulaire ? { nom: profil.nom, prenom: profil.prenom, email: profil.email } : {}),
   };
 };
 
@@ -106,14 +115,14 @@ const verifierMotDePasse = async (userId, motDePasse) => {
 };
 
 /**
- * Dépôt (ou remplacement) d'une image par l'agent connecté.
+ * Dépôt (ou remplacement) d'une image par le DRH connecté.
  * - SIGNATURE : celle du titulaire, ou celle de l'intérimaire pendant son intérim.
  * - CACHET : déposé par le titulaire, ou par l'intérimaire s'il n'y en a encore aucun.
  */
 const deposerImage = async ({ type, fichier, agentId, userId, motDePasse, auteur, ip }) => {
   if (!['SIGNATURE', 'CACHET'].includes(type)) throw erreur('Type d\'image inconnu');
   verifierPng(fichier);
-  const etat = await getEtatAgent(agentId);
+  const etat = await getEtat({ userId, agentId });
   if (!etat) throw erreur('Réservé au DRH titulaire ou à son intérimaire', 403);
 
   const profil = await getProfil();
@@ -144,12 +153,12 @@ const deposerImage = async ({ type, fichier, agentId, userId, motDePasse, auteur
     action: ancien ? `DRH_${type}_REMPLACE` : `DRH_${type}_DEPOSE`,
     details: { interim: !!etat.interim && type === 'SIGNATURE' },
   });
-  return getEtatAgent(agentId);
+  return getEtat({ userId, agentId });
 };
 
-/** Image de l'agent connecté (lui seul peut la voir). */
-const lireImage = async ({ type, agentId }) => {
-  const etat = await getEtatAgent(agentId);
+/** Image du DRH connecté (lui seul peut la voir). */
+const lireImage = async ({ type, userId, agentId }) => {
+  const etat = await getEtat({ userId, agentId });
   if (!etat) throw erreur('Réservé au DRH titulaire ou à son intérimaire', 403);
   const profil = await getProfil();
   let chemin;
@@ -177,7 +186,7 @@ const formaterInterim = (i) => ({
 /** Vue du profil (admin et DRH titulaire) : titulaire, images déposées, intérims. Jamais les images. */
 const getVue = async () => {
   const profil = await ProfilDrh.findByPk(1, {
-    include: [{ model: Agent, as: 'titulaire', attributes: ['idagents', 'nom', 'prenom', 'matricule', 'email'] }],
+    include: [{ model: User, as: 'compte', attributes: ['idusers', 'username'] }],
   }) || await getProfil();
   const interims = await InterimDrh.findAll({
     include: [{ model: Agent, as: 'agent', attributes: ['idagents', 'nom', 'prenom', 'matricule'] }],
@@ -186,15 +195,14 @@ const getVue = async () => {
   });
   const signataire = await getSignataireActif();
   return {
-    titulaire: profil.titulaire
-      ? { idagents: profil.titulaire.idagents, nom: profil.titulaire.nom, prenom: profil.titulaire.prenom,
-        matricule: profil.titulaire.matricule, email: profil.titulaire.email }
+    titulaire: profil.user_idusers
+      ? { nom: profil.nom, prenom: profil.prenom, email: profil.email, titre: profil.titre, username: profil.compte?.username || null }
       : null,
     nommePar: profil.nommePar,
     nommeLe: profil.nommeLe,
     signatureDeposeeLe: profil.signature_path ? profil.signatureDeposeeLe : null,
     cachetDeposeLe: profil.cachet_path ? profil.cachetDeposeLe : null,
-    signataireActif: signataire ? { type: signataire.type, agentId: signataire.agentId, pret: !!(signataire.signature_path && signataire.cachet_path) } : null,
+    signataireActif: signataire ? { type: signataire.type, nom: signataire.nom, pret: !!(signataire.signature_path && signataire.cachet_path) } : null,
     interims: interims.map(formaterInterim),
   };
 };
@@ -205,39 +213,64 @@ const getAgentActif = async (agentId) => {
   return agent;
 };
 
-/** Admin : nommer le DRH titulaire (le profil est retiré du précédent, sa signature effacée). */
-const nommerTitulaire = async ({ agentId, auteur, auteurAgentId, ip }) => {
-  const agent = await getAgentActif(agentId);
+const supprimerCompteTitulaire = async (profil, transaction) => {
+  if (profil.user_idusers) await User.update({ del: 1 }, { where: { idusers: profil.user_idusers }, transaction });
+};
+
+/** Admin : créer le compte du DRH titulaire. Le compte précédent est supprimé et sa signature effacée. */
+const creerCompteTitulaire = async ({ nom, prenom, email, titre, username, motDePasse, auteur, auteurAgentId, ip }) => {
+  if (!nom?.trim() || !prenom?.trim() || !email?.trim()) throw erreur('Nom, prénom et e-mail requis');
+  if (!/^\S{3,}$/.test(username || '')) throw erreur('Nom d\'utilisateur requis, en un seul mot');
+  if (!motDePasse || motDePasse.length < 8) throw erreur('Mot de passe de 8 caractères au minimum');
+
+  const role = await Role.findOne({ where: { accronyme: 'DRH', del: 0 } });
+  if (!role) throw erreur('Rôle DRH introuvable : migration à passer');
+  // Unique en base, comptes supprimés compris
+  if (await User.findOne({ where: { username }, attributes: ['idusers'] })) throw erreur('Ce nom d\'utilisateur est déjà utilisé');
+
   const profil = await getProfil();
-  if (profil.agent_idagents === agent.idagents) return getVue();
-
-  const enConflit = (await interimsNonTermines()).filter((i) => i.agent_idagents === agent.idagents);
-  if (enConflit.length) {
-    throw erreur(`${nomAgent(agent)} est intérimaire du DRH : arrêtez d'abord son intérim`);
-  }
-
-  const ancienTitulaire = profil.agent_idagents;
   const ancienneSignature = profil.signature_path;
-  await profil.update({
-    agent_idagents: agent.idagents, nommePar: auteur, nommeLe: new Date(),
-    signature_path: null, signatureDeposeeLe: null,
+  const ancienCompte = profil.user_idusers;
+  await sequelize.transaction(async (transaction) => {
+    await supprimerCompteTitulaire(profil, transaction);
+    const user = await User.create({ username, password: motDePasse, role_idrole: role.idrole }, { transaction });
+    await profil.update({
+      user_idusers: user.idusers, nom: nom.trim(), prenom: prenom.trim(), email: email.trim(), titre: titre?.trim() || null,
+      nommePar: auteur, nommeLe: new Date(), signature_path: null, signatureDeposeeLe: null,
+    }, { transaction });
   });
   if (ancienneSignature) fileStorage.deleteFile(ancienneSignature);
 
   await auditService.log({
-    agentId: auteurAgentId, agentNom: auteur, module: 'DRH', action: 'DRH_TITULAIRE_NOMME', entityId: agent.idagents, ip,
-    details: { nouveau: agent.idagents, ancien: ancienTitulaire },
+    agentId: auteurAgentId, agentNom: auteur, module: 'DRH', action: 'DRH_COMPTE_CREE', entityId: profil.user_idusers, ip,
+    details: { ancienCompte },
   });
   return getVue();
 };
 
-/** Admin : retirer le profil DRH (plus aucun titulaire ; le cachet est conservé). */
+/** Admin : modifier l'identité imprimée sur les documents, sans changer de titulaire. */
+const modifierIdentite = async ({ nom, prenom, email, titre, auteur, auteurAgentId, ip }) => {
+  const profil = await getProfil();
+  if (!profil.user_idusers) throw erreur('Aucun DRH titulaire');
+  if (!nom?.trim() || !prenom?.trim() || !email?.trim()) throw erreur('Nom, prénom et e-mail requis');
+  await profil.update({ nom: nom.trim(), prenom: prenom.trim(), email: email.trim(), titre: titre?.trim() || null });
+  await auditService.log({ agentId: auteurAgentId, agentNom: auteur, module: 'DRH', action: 'DRH_IDENTITE_MODIFIEE', entityId: profil.user_idusers, ip });
+  return getVue();
+};
+
+/** Admin : retirer le DRH titulaire (son compte est supprimé ; le cachet est conservé). */
 const retirerTitulaire = async ({ auteur, auteurAgentId, ip }) => {
   const profil = await getProfil();
-  if (!profil.agent_idagents) return getVue();
-  const ancien = profil.agent_idagents;
+  if (!profil.user_idusers) return getVue();
+  const ancien = profil.user_idusers;
   const ancienneSignature = profil.signature_path;
-  await profil.update({ agent_idagents: null, nommePar: auteur, nommeLe: new Date(), signature_path: null, signatureDeposeeLe: null });
+  await sequelize.transaction(async (transaction) => {
+    await supprimerCompteTitulaire(profil, transaction);
+    await profil.update({
+      user_idusers: null, nom: null, prenom: null, email: null, titre: null,
+      nommePar: auteur, nommeLe: new Date(), signature_path: null, signatureDeposeeLe: null,
+    }, { transaction });
+  });
   if (ancienneSignature) fileStorage.deleteFile(ancienneSignature);
   await auditService.log({
     agentId: auteurAgentId, agentNom: auteur, module: 'DRH', action: 'DRH_TITULAIRE_RETIRE', entityId: ancien, ip,
@@ -246,10 +279,10 @@ const retirerTitulaire = async ({ auteur, auteurAgentId, ip }) => {
 };
 
 /** DRH titulaire ou admin : nommer un intérimaire sur une période (un seul intérim à la fois). */
-const nommerInterim = async ({ agentId, dateDebut, dateFin, auteur, auteurAgentId, parAdmin, ip }) => {
+const nommerInterim = async ({ agentId, dateDebut, dateFin, auteur, auteurAgentId, auteurUserId, parAdmin, ip }) => {
   const profil = await getProfil();
-  if (!parAdmin && profil.agent_idagents !== auteurAgentId) throw erreur('Seul le DRH titulaire peut nommer un intérimaire', 403);
-  if (!profil.agent_idagents) throw erreur('Aucun DRH titulaire : nommez d\'abord le titulaire');
+  if (!parAdmin && profil.user_idusers !== auteurUserId) throw erreur('Seul le DRH titulaire peut nommer un intérimaire', 403);
+  if (!profil.user_idusers) throw erreur('Aucun DRH titulaire : créez d\'abord son compte');
 
   const format = /^\d{4}-\d{2}-\d{2}$/;
   if (!format.test(dateDebut || '') || !format.test(dateFin || '')) throw erreur('Dates de début et de fin requises (AAAA-MM-JJ)');
@@ -257,7 +290,6 @@ const nommerInterim = async ({ agentId, dateDebut, dateFin, auteur, auteurAgentI
   if (dateFin < dateDebut) throw erreur('La date de fin doit être après la date de début');
 
   const agent = await getAgentActif(agentId);
-  if (agent.idagents === profil.agent_idagents) throw erreur('Le DRH titulaire ne peut pas être son propre intérimaire');
 
   const chevauchement = (await interimsNonTermines())
     .find((i) => i.dateDebut <= dateFin && i.dateFin >= dateDebut);
@@ -274,9 +306,9 @@ const nommerInterim = async ({ agentId, dateDebut, dateFin, auteur, auteurAgentI
 };
 
 /** DRH titulaire ou admin : arrêter un intérim en cours ou à venir. */
-const arreterInterim = async ({ id, auteur, auteurAgentId, parAdmin, ip }) => {
+const arreterInterim = async ({ id, auteur, auteurAgentId, auteurUserId, parAdmin, ip }) => {
   const profil = await getProfil();
-  if (!parAdmin && profil.agent_idagents !== auteurAgentId) throw erreur('Seul le DRH titulaire peut arrêter un intérim', 403);
+  if (!parAdmin && profil.user_idusers !== auteurUserId) throw erreur('Seul le DRH titulaire peut arrêter un intérim', 403);
   const interim = await InterimDrh.findByPk(id);
   if (!interim) throw erreur('Intérim introuvable', 404);
   if (interim.arreteLe || interim.dateFin < aujourdhui()) throw erreur('Cet intérim est déjà terminé');
@@ -288,7 +320,7 @@ const arreterInterim = async ({ id, auteur, auteurAgentId, parAdmin, ip }) => {
   return getVue();
 };
 
-/** Agents actifs proposables (titulaire ou intérimaire). */
+/** Agents actifs proposables comme intérimaires. */
 const listerAgents = async () => {
   const agents = await Agent.findAll({
     where: { del: 0 },
@@ -302,12 +334,13 @@ const listerAgents = async () => {
 };
 
 module.exports = {
-  getEtatAgent,
+  getEtat,
   getSignataireActif,
   deposerImage,
   lireImage,
   getVue,
-  nommerTitulaire,
+  creerCompteTitulaire,
+  modifierIdentite,
   retirerTitulaire,
   nommerInterim,
   arreterInterim,

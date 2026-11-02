@@ -26,6 +26,7 @@ const externalRoutes = require('./external.routes');
 const pushRoutes = require('./push.routes');
 const adminDbExplorerRoutes = require('./admin-db-explorer.routes');
 const drhRoutes = require('./drh.routes');
+const documentGenereRoutes = require('./documentGenere.routes');
 
 // Utiliser les routes
 router.use('/auth', authRoutes);
@@ -51,6 +52,7 @@ router.use('/external', externalRoutes);
 router.use('/push', pushRoutes);
 router.use('/admin/db-explorer', adminDbExplorerRoutes);
 router.use('/drh', drhRoutes);
+router.use('/documents-generes', documentGenereRoutes);
 
 // Route de test
 router.get('/health', (req, res) => {
