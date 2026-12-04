@@ -234,6 +234,11 @@ pares-frontend/src/features/dashboard/
      renouvellement.
   Seuls comptent les stages **acceptés** (convention jointe : accepté, en cours, suspendu, expiré, rapport soumis, terminé),
   renouvellements compris, selon leurs dates réelles ; mois arrondis au demi-mois (01/01 → 30/06 = 6 mois).
+  **Avis au candidat** (2026-12-04) : `GET /candidat/eligibilite-stage` (`getEligibiliteNouvelleDemande`) dit si une nouvelle
+  demande est possible, sinon pourquoi (`STAGE_ACTIF`, `PAUSE`) et à partir de quand, avec les services fermés et les mois
+  restants dans l'année. Pendant le repos, avis **flottant** en bas à gauche de tout l'espace candidat
+  (`shared/components/eligibilite-stage`, monté dans `candidat-layout`, repliable) et « Nouvelle demande » de « Mes stages »
+  affiche la raison au lieu d'ouvrir le formulaire. Test : `candidat.eligibilite.test.js`.
   Tests : `utils/__tests__/limitesStage.test.js`, `candidat.service.test.js`. `getDureeContinueCandidat` (stage.service.js) ne sert
   plus qu'aux écrans de suivi (durée de la chaîne).
 - **Un stage n'est validé que lorsque sa convention est jointe.** Statut après convention :

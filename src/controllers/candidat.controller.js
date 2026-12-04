@@ -186,6 +186,19 @@ const changerTypeStage = async (req, res) => {
 };
 
 /**
+ * Le candidat peut-il déposer une nouvelle demande de stage ? (avis flottant de l'espace candidat)
+ * GET /api/candidat/eligibilite-stage
+ */
+const getEligibiliteStage = async (req, res) => {
+  try {
+    const data = await candidatService.getEligibiliteNouvelleDemande(req.user.candidatId);
+    return success(res, data, 'Éligibilité calculée');
+  } catch (err) {
+    return error(res, err.message, 400);
+  }
+};
+
+/**
  * Soumettre une demande de stage
  * POST /api/candidat/demande-stage
  */
@@ -407,6 +420,7 @@ const getMesRenouvellements = async (req, res) => {
 };
 
 module.exports = {
+  getEligibiliteStage,
   changerTypeStage,
   getStats,
   // Profil

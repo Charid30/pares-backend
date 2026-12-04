@@ -75,6 +75,13 @@ router.get('/attestations/:id/download', candidatController.downloadAttestation)
 router.get('/mes-demandes-stage', candidatController.getMesDemandesStage);
 
 /**
+ * GET /api/candidat/eligibilite-stage
+ * Nouvelle demande possible ? Sinon la raison (stage actif, repos obligatoire) et la date ; services fermés (6 mois),
+ * mois restants dans l'année en cours.
+ */
+router.get('/eligibilite-stage', candidatController.getEligibiliteStage);
+
+/**
  * POST /api/candidat/demande-stage
  * Soumettre une demande de stage
  * Body: FormData avec typeStage, domaineStage, dureeStage, dateDebutSouhaitee, niveau

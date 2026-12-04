@@ -122,5 +122,5 @@ const verifierLimitesStage = ({ stages, serviceId, debut, dureeMois, verifierPau
 
 module.exports = {
   MAX_MOIS_PAR_SERVICE, MAX_MOIS_PAR_ANNEE, PAUSE_APRES_6_MOIS, PAUSE_SINON, STATUTS_STAGE_ACCEPTE,
-  joursEntre, versMois, joursParAnnee, moisDansService, calculerPause, verifierLimitesStage,
+  joursEntre, versMois, joursParAnnee, joursAcceptesParAnnee, moisDansService, calculerPause, verifierLimitesStage,
 };

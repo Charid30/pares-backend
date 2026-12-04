@@ -10,6 +10,7 @@ const {
   DemandeModificationStage,
   AutorisationRenouvellementStage,
   AutorisationRapportStage,
+  Service,
   sequelize,
 } = require('../models');
 const { Op } = require('sequelize');
@@ -21,7 +22,10 @@ const { estEmailJetable } = require('../utils/emailsJetables');
 const emailService = require('./email.service');
 const notifService = require('./notification.service');
 const { calculerDateFin, enrichirAvecChaine } = require('./stage.service');
-const { verifierLimitesStage, MAX_MOIS_PAR_SERVICE, STATUTS_STAGE_ACCEPTE } = require('../utils/limitesStage.util');
+const {
+  verifierLimitesStage, calculerPause, moisDansService, joursAcceptesParAnnee, versMois,
+  MAX_MOIS_PAR_SERVICE, MAX_MOIS_PAR_ANNEE, STATUTS_STAGE_ACCEPTE,
+} = require('../utils/limitesStage.util');
 
 // Limites de durée (2026-11-27) : 6 mois par service à vie, 6 mois par année civile, pause de 2 ou 3 mois
 // entre deux stages — voir utils/limitesStage.util.js. Ancien nom gardé pour les appels existants.
@@ -706,6 +710,63 @@ const chargerStagesAcceptes = async (candidatId, { transaction } = {}) => {
       debut: s.dateDebutEffective,
       fin: s.dateFinEffective || calculerDateFin(s.dateDebutEffective, s.dureeStage || 1),
     }));
+};
+
+// Statuts qui empêchent une nouvelle demande (mêmes que soumettreDemandeStage)
+const STATUTS_BLOQUANT_NOUVELLE_DEMANDE = ['EN_ATTENTE', 'EN_COURS_DE_TRAITEMENT', 'ACCEPTE', 'EN_COURS', 'RAPPORT_SOUMIS'];
+const MESSAGES_STAGE_ACTIF = {
+  EN_ATTENTE: 'Vous avez déjà une demande de stage en attente de traitement.',
+  EN_COURS_DE_TRAITEMENT: 'Vous avez déjà une demande de stage en cours de traitement.',
+  ACCEPTE: 'Vous avez déjà un stage accepté : attendez le début de votre stage.',
+  EN_COURS: 'Vous avez déjà un stage en cours.',
+  RAPPORT_SOUMIS: 'Votre rapport de stage est en cours d\'évaluation.',
+};
+
+/**
+ * Le candidat peut-il déposer une nouvelle demande de stage, et sinon pourquoi ? (2026-12-04, avis flottant de
+ * l'espace candidat). Mêmes règles que soumettreDemandeStage + limitesStage.util ; les limites qui dépendent du
+ * service choisi (6 mois par service) ou de la durée demandée sont données à titre d'information.
+ * @returns {Promise<{ peutDeposer: boolean, raison: 'STAGE_ACTIF'|'PAUSE'|null, message: string|null,
+ *   dateDisponible: string|null, servicesFermes: Array<{ idservice: number, nom: string }>,
+ *   anneeEnCours: { annee: number, moisFaits: number, moisRestants: number } }>}
+ */
+const getEligibiliteNouvelleDemande = async (candidatId, maintenant = new Date()) => {
+  const stages = await chargerStagesAcceptes(candidatId);
+
+  // Services fermés (6 mois atteints) — information pour le choix du service
+  const idsServices = [...new Set(stages.map(s => s.serviceId).filter(Boolean))]
+    .filter(id => moisDansService(stages, id) >= MAX_MOIS_PAR_SERVICE);
+  const services = idsServices.length
+    ? await Service.findAll({ where: { idservice: { [Op.in]: idsServices } }, attributes: ['idservice', 'accronyme', 'description'] })
+    : [];
+  const servicesFermes = services.map(s => ({ idservice: s.idservice, nom: s.accronyme || s.description }));
+
+  const annee = maintenant.getFullYear();
+  const moisFaits = versMois(joursAcceptesParAnnee(stages)[annee] || 0);
+  const anneeEnCours = { annee, moisFaits, moisRestants: Math.max(0, MAX_MOIS_PAR_ANNEE - moisFaits) };
+  const base = { servicesFermes, anneeEnCours };
+
+  const stageActif = await Stage.findOne({
+    where: { candidats_idcandidats: candidatId, del: 0, statusStage: { [Op.in]: STATUTS_BLOQUANT_NOUVELLE_DEMANDE } },
+    attributes: ['statusStage'],
+  });
+  if (stageActif) {
+    return { ...base, peutDeposer: false, raison: 'STAGE_ACTIF', message: MESSAGES_STAGE_ACTIF[stageActif.statusStage], dateDisponible: null };
+  }
+
+  const { dateMin, pauseMois, finDernierStage } = calculerPause(stages);
+  const aujourdhui = new Date(Date.UTC(maintenant.getFullYear(), maintenant.getMonth(), maintenant.getDate())).toISOString().split('T')[0];
+  if (dateMin && aujourdhui < dateMin) {
+    const fr = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('fr-FR', { timeZone: 'UTC' });
+    return {
+      ...base,
+      peutDeposer: false,
+      raison: 'PAUSE',
+      message: `Votre dernier stage s'est terminé le ${fr(finDernierStage)} : un repos de ${pauseMois} mois est obligatoire avant une nouvelle demande.`,
+      dateDisponible: dateMin,
+    };
+  }
+  return { ...base, peutDeposer: true, raison: null, message: null, dateDisponible: null };
 };
 
 // Changement de type par le candidat (2026-11-27) : seulement avant l'approbation
@@ -1401,6 +1462,7 @@ module.exports = {
   DELAI_RENOUVELLEMENT_JOURS,
   DUREE_MAX_CONTINUE_MOIS,
   chargerStagesAcceptes,
+  getEligibiliteNouvelleDemande,
   getStatsCandidat,
   // Profil
   getProfilCandidat,
