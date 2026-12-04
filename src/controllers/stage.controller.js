@@ -560,6 +560,28 @@ const getRapportById = async (req, res) => {
  * Évaluer un rapport (pour agents)
  * PUT /api/stages/rapports/:id/evaluer
  */
+/**
+ * Supprimer un rapport de stage (ADMIN) — DELETE /api/stages/rapports/:id, motif facultatif.
+ */
+const supprimerRapport = async (req, res) => {
+  try {
+    const motif = (req.body?.motif || '').trim() || null;
+    const resultat = await stageService.supprimerRapport(parseInt(req.params.id, 10), motif);
+    await auditService.log({
+      agentId: req.user.agentId,
+      agentNom: req.user.username,
+      action: 'RAPPORT_SUPPRIME',
+      module: 'STAGE',
+      entityId: resultat.idrapport,
+      details: { objet: 'Rapport de stage', stageId: resultat.stageId, motif, attestationsRetirees: resultat.attestationsRetirees },
+      ip: req.ip,
+    });
+    return success(res, resultat, 'Rapport supprimé');
+  } catch (err) {
+    return error(res, err.message, err.message === 'Rapport non trouvé' ? 404 : 400);
+  }
+};
+
 const evaluateRapport = async (req, res) => {
   try {
     const agentContext = getAgentContext(req.user);
@@ -1333,6 +1355,7 @@ const evaluerDemandeModification = async (req, res) => {
 };
 
 module.exports = {
+  supprimerRapport,
   // Permissions "lecture globale" (exportées pour les tests unitaires)
   hasGlobalReadAccess,
   hasGlobalActionAccess,

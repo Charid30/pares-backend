@@ -246,11 +246,8 @@ const evaluateRapportSchema = Joi.object({
       'any.only': 'Statut invalide',
     }),
   
-  commentaireEvaluateur: Joi.string().trim().min(1).required().messages({
-    'any.required': 'Le commentaire est requis',
-    'string.empty': 'Le commentaire ne peut pas être vide',
-    'string.min': 'Le commentaire ne peut pas être vide',
-  }),
+  // Commentaire facultatif (2026-12-04) ; seul le motif est exigé pour un refus
+  commentaireEvaluateur: Joi.string().trim().allow('', null).optional(),
   
   motifRefus: Joi.when('statusRapport', {
     is: 'REFUSE',

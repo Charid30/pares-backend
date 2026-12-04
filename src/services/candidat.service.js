@@ -850,9 +850,27 @@ const getEtatRapportChaine = async (rootId, candidatId) => {
   const root = await Stage.findOne({ where: { idstage: rootId, candidats_idcandidats: candidatId, del: 0 } });
   if (!root) throw new Error('Stage non trouvé ou accès non autorisé');
 
-  const rapport = await RapportStage.findOne({ where: { stage_idstage: rootId, del: 0 }, attributes: ['idrapport'] });
-  if (rapport) {
+  // Un rapport par chaîne (stage_idstage unique en base, lignes supprimées comprises). Refusé ou supprimé par
+  // l'administration (2026-12-04) : le candidat le remplace par un nouveau, sur la même ligne.
+  const rapport = await RapportStage.findOne({
+    where: { stage_idstage: rootId },
+    attributes: ['idrapport', 'statusRapport', 'motifRefus', 'del'],
+  });
+  if (rapport && rapport.del === 0 && rapport.statusRapport !== 'REFUSE') {
     return { peutSoumettre: false, message: 'Le rapport de ce stage a déjà été soumis.', rapportExiste: true, autorisation: null, finChaine: null };
+  }
+  if (rapport) {
+    const refuse = rapport.del === 0;
+    return {
+      peutSoumettre: true,
+      message: refuse
+        ? `Votre rapport a été refusé${rapport.motifRefus ? ` : ${rapport.motifRefus}` : '.'} Vous pouvez déposer un nouveau rapport.`
+        : 'Votre rapport a été retiré par l\'administration. Vous pouvez déposer un nouveau rapport.',
+      rapportExiste: false,
+      remplacement: true,
+      autorisation: null,
+      finChaine: null,
+    };
   }
 
   const membres = [root, ...(await findAllChainMembers(rootId, candidatId))]
@@ -907,9 +925,7 @@ const soumettreRapportStage = async (candidatId, stageId, data, file) => {
   try {
     const rapportPath = fileStorage.saveFile(file.buffer, file.originalname, 'rapports');
 
-    // Créer le rapport lié à la racine de la chaîne
-    const rapport = await RapportStage.create({
-      stage_idstage: root.idstage,
+    const champs = {
       titreRapport: data.titreRapport,
       natureRapport: data.natureRapport || 'RAPPORT_STAGE',
       rapportPdf: null,
@@ -918,7 +934,18 @@ const soumettreRapportStage = async (candidatId, stageId, data, file) => {
       rapportPdf_size: file.size,
       statusRapport: 'SOUMIS',
       createdDate: new Date(),
-    });
+    };
+    // Rapport refusé ou supprimé : la même ligne reçoit le nouveau rapport (stage_idstage est unique en base),
+    // l'évaluation précédente est effacée. Sinon, création du rapport lié à la racine de la chaîne.
+    const precedent = etat.remplacement
+      ? await RapportStage.findOne({ where: { stage_idstage: root.idstage } })
+      : null;
+    const rapport = precedent
+      ? await precedent.update({
+        ...champs,
+        noteRapport: null, commentaireEvaluateur: null, motifRefus: null, evaluePar: null, dateEvaluation: null, del: 0,
+      })
+      : await RapportStage.create({ stage_idstage: root.idstage, ...champs });
 
     // Passer à RAPPORT_SOUMIS les stages finis de la chaîne. Un stage encore en cours
     // (soumission anticipée autorisée par l'administration) n'est pas interrompu.

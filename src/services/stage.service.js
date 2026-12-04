@@ -1946,6 +1946,12 @@ const evaluateRapport = async (id, data, evaluePar, agentContext = null) => {
     dateEvaluation: new Date(),
   });
 
+  // Refusé : le candidat peut déposer un nouveau rapport (2026-12-04)
+  if (data.statusRapport === 'REFUSE' && rapport.stage) {
+    notifierCandidat(rapport.stage.candidat?.idcandidats, 'RAPPORT_REFUSE', 'Rapport de stage refusé',
+      `Votre rapport « ${rapport.titreRapport} » a été refusé${data.motifRefus ? ` : ${data.motifRefus}` : '.'} Vous pouvez déposer un nouveau rapport depuis « Mes stages ».`);
+  }
+
   // Si le rapport est validé, mettre à jour le statut du stage en TERMINE
   if (data.statusRapport === 'VALIDE' && rapport.stage) {
     await rapport.stage.update({
@@ -1974,6 +1980,41 @@ const evaluateRapport = async (id, data, evaluePar, agentContext = null) => {
   }
 
   return rapport;
+};
+
+/**
+ * Supprimer un rapport de stage (ADMIN, 2026-12-04) — suppression logique (del = 1), fichier conservé.
+ * Le candidat peut ensuite déposer un nouveau rapport (même ligne, voir soumettreRapportStage).
+ * L'attestation éventuellement jointe à ce rapport est retirée avec lui.
+ * @returns {Promise<{ idrapport: number, stageId: number, candidatId: number|null, attestationsRetirees: number }>}
+ */
+const supprimerRapport = async (id, motif = null) => {
+  const rapport = await RapportStage.findOne({
+    where: { idrapport: id, del: 0 },
+    include: [{ model: Stage, as: 'stage', attributes: ['idstage', 'candidats_idcandidats'] }],
+  });
+  if (!rapport) throw new Error('Rapport non trouvé');
+
+  const transaction = await sequelize.transaction();
+  let attestationsRetirees = 0;
+  try {
+    await rapport.update({ del: 1 }, { transaction });
+    [attestationsRetirees] = await DocumentStage.update(
+      { del: 1 },
+      { where: { rapport_idrapport: rapport.idrapport, typeDocument: 'ATTESTATION', del: 0 }, transaction }
+    );
+    await transaction.commit();
+  } catch (err) {
+    await transaction.rollback();
+    throw err;
+  }
+
+  const candidatId = rapport.stage?.candidats_idcandidats || null;
+  notifierCandidat(candidatId, 'RAPPORT_SUPPRIME', 'Rapport de stage retiré',
+    `Votre rapport « ${rapport.titreRapport} » a été retiré par l'administration${motif ? ` : ${motif}` : '.'} `
+    + 'Vous pouvez déposer un nouveau rapport depuis « Mes stages ».');
+
+  return { idrapport: rapport.idrapport, stageId: rapport.stage_idstage, candidatId, attestationsRetirees };
 };
 
 /**
@@ -3159,6 +3200,7 @@ module.exports = {
   getAllRapports,
   getRapportById,
   evaluateRapport,
+  supprimerRapport,
   downloadRapport,
 
   // Documents

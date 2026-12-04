@@ -232,6 +232,18 @@ router.put(
 );
 
 /**
+ * @route   DELETE /api/stages/rapports/:id
+ * @desc    Supprimer un rapport (suppression logique) ; le candidat peut en déposer un nouveau. Body : { motif? }
+ * @access  ADMIN seul
+ */
+router.delete(
+  '/rapports/:id',
+  authenticate,
+  authorize(['ADMIN']),
+  stageController.supprimerRapport
+);
+
+/**
  * @route   GET /api/stages/rapports/:id/download
  * @desc    Télécharger le PDF d'un rapport
  * @access  Private

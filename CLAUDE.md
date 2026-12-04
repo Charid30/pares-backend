@@ -333,6 +333,13 @@ pares-frontend/src/features/dashboard/
   table `autorisation_rapport_stage` (migration `migration_prod_autorisation_rapport.sql`) — même principe que
   l'autorisation de renouvellement ; le candidat peut alors soumettre à tout moment. Une soumission anticipée
   n'interrompt pas un stage encore en cours : seuls les stages finis passent RAPPORT_SOUMIS.
+- **Rapport refusé ou supprimé → nouveau dépôt** (2026-12-04) : un rapport **refusé** (motif obligatoire, notifié au candidat
+  `RAPPORT_REFUSE`) ou **supprimé par l'admin** (`DELETE /stages/rapports/:id`, **ADMIN seul**, motif **facultatif**, suppression
+  logique `del = 1`, attestation jointe retirée avec lui, candidat notifié `RAPPORT_SUPPRIME`, journal `RAPPORT_SUPPRIME`) laisse le
+  candidat déposer un nouveau rapport : `getEtatRapportChaine` renvoie `remplacement: true` + le motif, et le nouveau rapport
+  **réécrit la même ligne** (`rapport_stage.stage_idstage` est unique, lignes supprimées comprises ; évaluation précédente effacée).
+  Le **commentaire** d'évaluation est **facultatif** (validation comme refus). Écrans : bouton « Supprimer » dans le détail admin
+  d'un rapport ; candidat : motif affiché et bouton « Nouveau rapport ». Test : `rapport.remplacement.test.js`.
 - **Attestation de stage (2026-10-31)** : PDF signé (1 Mo max.), **numéro** (unique) et **date d'émission** obligatoires, joint
   seulement sur un rapport **VALIDE** (`POST /stages/documents`). Bouton « Joindre l'attestation » sur chaque ligne de
   l'écran Rapports (admin et agent) : un rapport soumis passe d'abord par la fenêtre de validation, qui demande
