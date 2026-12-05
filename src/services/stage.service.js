@@ -1950,6 +1950,12 @@ const evaluateRapport = async (id, data, evaluePar, agentContext = null) => {
   if (data.statusRapport === 'REFUSE' && rapport.stage) {
     notifierCandidat(rapport.stage.candidat?.idcandidats, 'RAPPORT_REFUSE', 'Rapport de stage refusé',
       `Votre rapport « ${rapport.titreRapport} » a été refusé${data.motifRefus ? ` : ${data.motifRefus}` : '.'} Vous pouvez déposer un nouveau rapport depuis « Mes stages ».`);
+    // E-mail de refus en arrière-plan : un échec SMTP ne bloque pas l'évaluation
+    if (rapport.stage.candidat?.email) {
+      Promise.resolve()
+        .then(() => emailService.sendRapportRefuseEmail(rapport.stage.candidat, rapport, data.motifRefus))
+        .catch(err => console.error('❌ Erreur envoi email refus rapport:', err.message));
+    }
   }
 
   // Si le rapport est validé, mettre à jour le statut du stage en TERMINE

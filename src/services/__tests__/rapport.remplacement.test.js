@@ -39,6 +39,13 @@ test('rapport refusé : le candidat le remplace sur la même ligne, évaluation 
   const premier = await deposer();
   await stageService.evaluateRapport(premier.idrapport, { statusRapport: 'REFUSE', motifRefus: 'Pages manquantes' }, 'admin');
 
+  // E-mail de refus envoyé au candidat avec le motif
+  const emailService = require('../email.service');
+  await new Promise(r => setImmediate(r));
+  expect(emailService.sendRapportRefuseEmail).toHaveBeenCalledWith(
+    expect.objectContaining({ idcandidats: candidat.idcandidats }), expect.anything(), 'Pages manquantes'
+  );
+
   const etat = await candidatService.getEtatRapportChaine(stage.idstage, candidat.idcandidats);
   expect(etat.peutSoumettre).toBe(true);
   expect(etat.remplacement).toBe(true);

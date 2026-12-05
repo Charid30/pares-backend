@@ -885,6 +885,38 @@ const sendRapportValideEmail = async (candidat, rapport) => {
   });
 };
 
+/** Échappe un texte saisi par un agent avant de l'insérer dans un e-mail HTML. */
+const echapperHtml = (texte) => String(texte ?? '')
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+/**
+ * Email de refus du rapport de stage (2026-12-04) : motif et invitation à déposer un nouveau rapport.
+ */
+const sendRapportRefuseEmail = async (candidat, rapport, motifRefus) => {
+  const content = `
+    <p class="greeting">Bonjour ${echapperHtml(candidat.prenom)} ${echapperHtml(candidat.nom)},</p>
+    <p class="message">Votre rapport de stage n'a pas été validé par notre équipe.</p>
+    <div class="badge-wrap"><span class="status-badge status-error">✗ Rapport refusé</span></div>
+    <div class="info-box">
+      <p class="info-box-title">Détails du rapport</p>
+      <div class="info-row"><strong>Titre</strong><span>${echapperHtml(rapport.titreRapport)}</span></div>
+      ${motifRefus ? `<div class="info-row"><strong>Motif</strong><span>${echapperHtml(motifRefus)}</span></div>` : ''}
+    </div>
+    <p class="message">Vous pouvez corriger votre rapport et en déposer un nouveau depuis « Mes stages ».</p>
+    <div class="btn-wrap">
+      <a href="${process.env.FRONTEND_URL || 'https://portail.sonabhy.bf'}/dashboard/candidat/mes-stages" class="button">
+        Déposer un nouveau rapport →
+      </a>
+    </div>
+  `;
+
+  return sendEmail({
+    to: candidat.email,
+    subject: 'Votre rapport de stage a été refusé',
+    html: getBaseTemplate(content, 'Rapport de stage refusé')
+  });
+};
+
 /**
  * Email de réinitialisation de mot de passe
  */
@@ -1025,6 +1057,7 @@ module.exports = {
   sendAttestationDisponibleEmail,
   sendDemandeStageRecueEmail,
   sendRapportValideEmail,
+  sendRapportRefuseEmail,
   sendBroadcastEmail,
   sendRenouvellementEnCoursEmail,
   sendRenouvellementExpireEmail,

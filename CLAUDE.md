@@ -338,7 +338,7 @@ pares-frontend/src/features/dashboard/
   table `autorisation_rapport_stage` (migration `migration_prod_autorisation_rapport.sql`) — même principe que
   l'autorisation de renouvellement ; le candidat peut alors soumettre à tout moment. Une soumission anticipée
   n'interrompt pas un stage encore en cours : seuls les stages finis passent RAPPORT_SOUMIS.
-- **Rapport refusé ou supprimé → nouveau dépôt** (2026-12-04) : un rapport **refusé** (motif obligatoire, notifié au candidat
+- **Rapport refusé ou supprimé → nouveau dépôt** (2026-12-04) : un rapport **refusé** (motif obligatoire ; candidat notifié dans l'application, en push et par e-mail `sendRapportRefuseEmail`,
   `RAPPORT_REFUSE`) ou **supprimé par l'admin** (`DELETE /stages/rapports/:id`, **ADMIN seul**, motif **facultatif**, suppression
   logique `del = 1`, attestation jointe retirée avec lui, candidat notifié `RAPPORT_SUPPRIME`, journal `RAPPORT_SUPPRIME`) laisse le
   candidat déposer un nouveau rapport : `getEtatRapportChaine` renvoie `remplacement: true` + le motif, et le nouveau rapport
