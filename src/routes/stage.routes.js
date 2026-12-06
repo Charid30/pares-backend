@@ -76,6 +76,28 @@ const uploadConvention = multer({
   },
 });
 
+// Upload des documents de stage (POST /documents) : attestation jusqu'à 10 Mo (scan multi-pages signé, 2026-12-06),
+// convention 5 Mo comme sur les autres routes de convention — la limite par type est vérifiée juste après multer.
+const TAILLE_MAX_ATTESTATION = 10 * 1024 * 1024;
+const TAILLE_MAX_CONVENTION = 5 * 1024 * 1024;
+const uploadDocumentStage = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: TAILLE_MAX_ATTESTATION },
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype === 'application/pdf') {
+      cb(null, true);
+    } else {
+      cb(new Error('Seuls les fichiers PDF sont acceptés'), false);
+    }
+  },
+});
+const limiterTailleDocumentStage = (req, res, next) => {
+  if (req.file && req.body?.typeDocument !== 'ATTESTATION' && req.file.size > TAILLE_MAX_CONVENTION) {
+    return res.status(400).json({ success: false, message: 'Le fichier est trop volumineux (maximum 5 Mo pour une convention)' });
+  }
+  next();
+};
+
 // =====================================================
 // ROUTES STAGES (routes fixes en premier)
 // =====================================================
@@ -392,7 +414,8 @@ router.post(
   '/documents',
   authenticate,
   authorizeAnyAction('STAGE', ['CREER', 'ATTESTER']),
-  upload.single('document'),
+  uploadDocumentStage.single('document'),
+  limiterTailleDocumentStage,
   validatePdfFiles,
   validate(createDocumentStageSchema),
   stageController.createDocumentStage
@@ -799,5 +822,9 @@ router.delete(
   authorize(['ADMIN']),
   stageController.hardDeleteStage
 );
+
+// Exposés pour les tests de taille des documents (stage.documentsTaille.test.js)
+router.uploadDocumentStage = uploadDocumentStage;
+router.limiterTailleDocumentStage = limiterTailleDocumentStage;
 
 module.exports = router;

@@ -345,7 +345,7 @@ pares-frontend/src/features/dashboard/
   **réécrit la même ligne** (`rapport_stage.stage_idstage` est unique, lignes supprimées comprises ; évaluation précédente effacée).
   Le **commentaire** d'évaluation est **facultatif** (validation comme refus). Écrans : bouton « Supprimer » dans le détail admin
   d'un rapport ; candidat : motif affiché et bouton « Nouveau rapport ». Test : `rapport.remplacement.test.js`.
-- **Attestation de stage (2026-10-31)** : PDF signé (1 Mo max.), **numéro** (unique) et **date d'émission** obligatoires, joint
+- **Attestation de stage (2026-10-31)** : PDF signé (**10 Mo max.** depuis le 2026-12-06, avant 1 Mo ; la convention envoyée par la même route `POST /stages/documents` est limitée à 5 Mo — `uploadDocumentStage` + `limiterTailleDocumentStage`, stage.routes.js), **numéro** (unique) et **date d'émission** obligatoires, joint
   seulement sur un rapport **VALIDE** (`POST /stages/documents`). Bouton « Joindre l'attestation » sur chaque ligne de
   l'écran Rapports (admin et agent) : un rapport soumis passe d'abord par la fenêtre de validation, qui demande
   l'attestation. **Une seule attestation par rapport** : remplacer met à jour la même ligne de `document_stage`.

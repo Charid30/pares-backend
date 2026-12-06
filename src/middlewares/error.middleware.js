@@ -16,7 +16,7 @@ const notFound = (req, res, next) => {
 const errorHandler = (err, req, res, next) => {
   // Erreurs multer (taille, type) → 400 explicite
   if (err.code === 'LIMIT_FILE_SIZE') {
-    return res.status(400).json({ success: false, message: 'Le fichier est trop volumineux (maximum 5 Mo)' });
+    return res.status(400).json({ success: false, message: 'Le fichier est trop volumineux (taille maximale dépassée)' });
   }
   if (err.code === 'LIMIT_UNEXPECTED_FILE') {
     return res.status(400).json({ success: false, message: 'Champ de fichier inattendu' });
