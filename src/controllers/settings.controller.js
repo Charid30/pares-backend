@@ -1,5 +1,6 @@
 // src/controllers/settings.controller.js
 const settingsService = require('../services/settings.service');
+const auditService = require('../services/audit.service');
 const { success, error } = require('../utils/response.util');
 const { Candidat, User, Role } = require('../models');
 const { Op } = require('sequelize');
@@ -50,6 +51,16 @@ const changePassword = async (req, res, next) => {
     }
 
     await settingsService.changePassword(req.user.id, currentPassword, newPassword);
+    // Journal d'audit : jamais de mot de passe dans les détails
+    await auditService.log({
+      agentId:  req.user?.agentId,
+      agentNom: req.user?.username,
+      action:   'MOT_DE_PASSE_CHANGE',
+      module:   'AUTH',
+      entityId: req.user?.id,
+      details:  { userId: req.user?.id, username: req.user?.username },
+      ip: req.ip,
+    });
     return success(res, null, 'Mot de passe modifié avec succès');
   } catch (err) {
     if (err.message === 'Mot de passe actuel incorrect') {

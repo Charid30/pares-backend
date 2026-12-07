@@ -138,6 +138,10 @@ pares-frontend/src/features/dashboard/
     `<app-toast-container>` (glisse depuis la droite, repart vers la droite). Les méthodes `showToast(...)` existantes
     y délèguent. Pas de bandeau de succès dans les pages ; les erreurs de **chargement** d'une page et les messages
     des pages de connexion / inscription restent dans la page.
+- **Mot de passe de l'agent** (2026-12-07) : « Changer mon mot de passe » dans le menu utilisateur du header agent et
+  la barre latérale mobile (fenêtre dans `agent-layout`) → `PUT /admin/settings/change-password` (ouverte à tout
+  utilisateur connecté, mot de passe actuel vérifié, 8 caractères minimum) ; réussite inscrite au journal d'audit
+  (`MOT_DE_PASSE_CHANGE`, module `AUTH`, sans mot de passe). Test : `settings.controller.changePassword.test.js`.
 - Téléchargements protégés : passer par `HttpClient` (`responseType: 'blob'`) — `window.open(url)` n'envoie pas le JWT.
 - Recherche : la barre « Rechercher… » du header admin diffuse le terme via `SearchService` (`term$`) ;
   les pages s'y abonnent (pas de champ de recherche local).
