@@ -183,6 +183,25 @@ pares-frontend/src/features/dashboard/
   panneau déroulant + badge du nombre de filtres actifs) et menu **[Exporter ▾]** ; cartes `app-stat-card` ;
   onglets de vue au-dessus du tableau ; ligne discrète de rappel des filtres actifs.
 
+### Intérim des agents (2026-12-08)
+- Pendant l'absence d'un agent (**titulaire**), un **intérimaire** reçoit ses rôles et ses directions sur une période
+  (jours inclus). Écran admin « Intérims » (`/admin/interims`), route `/api/admin/interims` (**ADMIN seul**), service
+  `interim.service.js`, migration `migration_prod_interim_agents.sql` (tables `interim_agent`, `interim_droit_ajoute`,
+  colonne `agents.compteInterim`). Le titulaire reste actif. Pas d'intérim d'un administrateur.
+- **Deux types** : `COMPTE_DEDIE` = compte créé pour l'intérim (`compteInterim = 1`), droits = exactement ceux du titulaire,
+  **actif seulement pendant une période**, désactivé à la fin, visible par l'admin et **réactivable** par une nouvelle
+  période (même identifiant) ; jamais activé / désactivé à la main (refusé par `toggleAgentActif`). `AGENT_EXISTANT` = l'agent
+  garde ses droits et reçoit en plus ceux du titulaire ; ce qui est ajouté est noté dans `interim_droit_ajoute` et **seul
+  l'ajouté est retiré** à la fin (un agent rattaché à un service garde les directions de son service).
+- **Droits tenus à jour** : la synchronisation (`synchroniserAgent`) écrit `users.role_idrole` / `users_roles` /
+  `agents_directions`, donc permissions, listes par direction et notifications fonctionnent sans autre code. Elle tourne
+  toutes les 15 min (`interimJob`), **à la connexion** de l'intérimaire, après chaque action de l'admin et après la
+  modification d'un titulaire (`user.service.updateAgent`).
+- **Session** : le jeton porte `interimIds` ; `auth.middleware` coupe la session (401) dès qu'un de ces intérims se termine
+  ou est arrêté. Un agent existant dont l'intérim commence pendant sa session doit se reconnecter (notification
+  `INTERIM_DEBUT`). Journal d'audit module `INTERIM` (`INTERIM_CREE`, `INTERIM_MODIFIE`, `INTERIM_ARRETE`,
+  `INTERIM_COMPTE_REACTIVE`). Test : `interim.service.test.js`.
+
 ### Permissions
 - Les permissions sont figées dans la session à la connexion : après un changement de permissions d'un rôle,
   l'agent doit se **reconnecter** (un F5 déclenche aussi `refreshUser()`).

@@ -67,6 +67,12 @@ module.exports = (sequelize) => {
       defaultValue: true,
       comment: 'Compte désactivé temporairement par un admin (distinct de la suppression) — bloque la connexion',
     },
+    compteInterim: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+      comment: 'Compte créé pour un intérim : actif seulement pendant ses périodes (interim.service.js)',
+    },
   }, {
     tableName: 'agents',
     timestamps: false,

@@ -81,6 +81,15 @@ const authenticate = async (req, res, next) => {
       return error(res, 'Token invalide ou expiré', 401);
     }
 
+    // Session ouverte pendant un intérim : coupée dès qu'il se termine ou est arrêté (droits du titulaire retirés,
+    // compte d'intérim désactivé) — seuls les jetons qui portent un intérim font cette vérification
+    if (Array.isArray(decoded.interimIds) && decoded.interimIds.length) {
+      const { interimsToujoursEnVigueur } = require('../services/interim.service');
+      if (!(await interimsToujoursEnVigueur(decoded.interimIds))) {
+        return error(res, 'Votre intérim est terminé : reconnectez-vous', 401);
+      }
+    }
+
     // Attacher le token à la requête (utile pour le logout)
     req.token = token;
 

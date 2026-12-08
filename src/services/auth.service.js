@@ -6,6 +6,7 @@ const { generateToken } = require('../utils/jwt.util');
 const { sendPasswordResetEmail } = require('./email.service');
 const { getAgentDirections } = require('../utils/agentDirections.util');
 const notifService = require('./notification.service');
+const interimService = require('./interim.service');
 
 const LOCKOUT_THRESHOLD = 5;
 const LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutes
@@ -269,7 +270,7 @@ const login = async (identifier, password, rememberMe = false, ip = null) => {
     {
       model: Agent,
       as: 'agents',
-      attributes: ['idagents', 'nom', 'prenom', 'matricule', 'email', 'actif'],
+      attributes: ['idagents', 'nom', 'prenom', 'matricule', 'email', 'actif', 'compteInterim'],
       through: { attributes: [] },
       include: [
         {
@@ -350,12 +351,26 @@ const login = async (identifier, password, rememberMe = false, ip = null) => {
     throw new Error('Nom d\'utilisateur ou mot de passe incorrect');
   }
 
+  // Intérim : avant tout, mettre les droits de l'agent en accord avec ses intérims du jour (début, fin, compte
+  // d'intérim activé ou désactivé), sans attendre le job — une erreur ne bloque jamais la connexion
+  if (user.agents && user.agents.length > 0) {
+    try {
+      await interimService.synchroniserAgent(user.agents[0].idagents);
+      await user.reload({ include: includeConfig });
+    } catch (e) {
+      console.error('[Auth] Synchronisation de l\'intérim :', e.message);
+    }
+  }
+
   // Déterminer si c'est un candidat ou un agent
   const isAgent = user.agents && user.agents.length > 0;
   const agent = isAgent ? user.agents[0] : null;
 
   // Compte agent désactivé temporairement par un admin (distinct de la suppression)
   if (isAgent && agent.actif === false) {
+    if (agent.compteInterim) {
+      throw new Error('Ce compte d\'intérim n\'est actif que pendant sa période d\'intérim. Contactez l\'administrateur.');
+    }
     throw new Error('Ce compte a été désactivé. Contactez l\'administrateur.');
   }
 
@@ -398,6 +413,8 @@ const login = async (identifier, password, rememberMe = false, ip = null) => {
     roleIds: effective.roleIds,      // tous les ids
     candidatId: user.candidat ? user.candidat.idcandidats : null,
     agentId: agent ? agent.idagents : null,
+    // Intérims en vigueur : la session est coupée dès que l'un d'eux se termine (auth.middleware)
+    interimIds: agent ? await interimService.idsInterimsEnVigueur(agent.idagents).catch(() => []) : [],
   }, tokenExpiry);
 
   return {

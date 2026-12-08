@@ -6,6 +6,7 @@ const { runEmailQueueJob } = require('./emailQueueJob');
 const { runAideReminderJob } = require('./aideReminderJob');
 const { runStageRelanceJob } = require('./stageRelanceJob');
 const { runRenouvellementRappelJob } = require('./renouvellementRappelJob');
+const { runInterimJob } = require('./interimJob');
 
 const STATUS_CHECK_INTERVAL  = 60 * 60 * 1000;       // 1 heure
 const EMAIL_QUEUE_INTERVAL   =  5 * 60 * 1000;       // 5 minutes
@@ -22,6 +23,9 @@ let stageRelanceInterval = null;
 let stageRelanceDemarrage = null;
 let rappelRenouvellementInterval = null;
 let rappelRenouvellementDemarrage = null;
+let interimInterval = null;
+// Intérim des agents : début, suivi et fin des droits — toutes les 15 minutes (et au démarrage)
+const INTERIM_INTERVAL = 15 * 60 * 1000;
 // Rappel au candidat de la fin de son stage (renouvellement) : vérification toutes les heures,
 // un rappel tous les deux jours au plus, en journée (voir renouvellementRappelJob)
 const RAPPEL_RENOUVELLEMENT_INTERVAL = 60 * 60 * 1000;   // 1 heure
@@ -62,7 +66,11 @@ const startAllJobs = () => {
   rappelRenouvellementDemarrage = setTimeout(() => runRenouvellementRappelJob(), RAPPEL_RENOUVELLEMENT_DEMARRAGE);
   rappelRenouvellementInterval = setInterval(() => runRenouvellementRappelJob(), RAPPEL_RENOUVELLEMENT_INTERVAL);
 
-  console.log(`[JOBS] Statuts : ${STATUS_CHECK_INTERVAL / 60000}min | File emails : ${EMAIL_QUEUE_INTERVAL / 60000}min | Rappel aides : 7j | Relance stages : 1j | Rappel renouvellement : 1h`);
+  // Intérim des agents — au démarrage puis toutes les 15 minutes
+  runInterimJob();
+  interimInterval = setInterval(runInterimJob, INTERIM_INTERVAL);
+
+  console.log(`[JOBS] Statuts : ${STATUS_CHECK_INTERVAL / 60000}min | File emails : ${EMAIL_QUEUE_INTERVAL / 60000}min | Rappel aides : 7j | Relance stages : 1j | Rappel renouvellement : 1h | Intérims : 15min`);
 };
 
 /**
@@ -76,6 +84,7 @@ const stopAllJobs = () => {
   if (stageRelanceDemarrage) { clearTimeout(stageRelanceDemarrage); stageRelanceDemarrage = null; }
   if (rappelRenouvellementInterval) { clearInterval(rappelRenouvellementInterval); rappelRenouvellementInterval = null; }
   if (rappelRenouvellementDemarrage) { clearTimeout(rappelRenouvellementDemarrage); rappelRenouvellementDemarrage = null; }
+  if (interimInterval) { clearInterval(interimInterval); interimInterval = null; }
   console.log('[JOBS] Taches planifiees arretees');
 };
 

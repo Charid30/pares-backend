@@ -84,6 +84,10 @@ if (!isTestEnv) Notification.sync({ force: false }).catch(e => console.error('No
 const AgentDirection = require('./AgentDirection')(sequelize);
 if (!isTestEnv) AgentDirection.sync({ force: false }).catch(e => console.error('AgentDirection sync:', e.message));
 
+// Intérim des agents (migration_prod_interim_agents.sql — pas de sync automatique : la migration crée les tables)
+const InterimAgent = require('./InterimAgent')(sequelize);
+const InterimDroitAjoute = require('./InterimDroitAjoute')(sequelize);
+
 // Abonnements Web Push (notifications navigateur)
 const PushSubscription = require('./PushSubscription')(sequelize);
 if (!isTestEnv) PushSubscription.sync({ force: false }).catch(e => console.error('PushSubscription sync:', e.message));
@@ -515,6 +519,10 @@ CandidatureAide.belongsTo(Candidat, {
   as: 'candidat',
 });
 
+// Intérim : titulaire absent → intérimaire
+InterimAgent.belongsTo(Agent, { foreignKey: 'titulaire_idagents', as: 'titulaire' });
+InterimAgent.belongsTo(Agent, { foreignKey: 'interimaire_idagents', as: 'interimaire' });
+
 // =====================================================
 // EXPORTER TOUS LES MODÈLES
 // =====================================================
@@ -582,4 +590,6 @@ module.exports = {
 
   // Junction: agent ↔ directions (multi-directions)
   AgentDirection,
+  InterimAgent,
+  InterimDroitAjoute,
 };

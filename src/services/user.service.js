@@ -430,7 +430,8 @@ const updateAgent = async (id, data, modifiedBy) => {
       lastModifiedBy: modifiedBy,
       lastModifiedDate: new Date(),
     };
-    if (actif !== undefined) agentUpdate.actif = actif;
+    // Un compte d'intérim est activé / désactivé par ses périodes d'intérim, jamais à la main
+    if (actif !== undefined && !agent.compteInterim) agentUpdate.actif = actif;
     await agent.update(agentUpdate, { transaction });
 
     // Synchroniser la table de jointure si les directions ont changé
@@ -474,10 +475,16 @@ const updateAgent = async (id, data, modifiedBy) => {
 
     await transaction.commit();
 
+    // Intérim : ses intérimaires en cours suivent ses nouveaux droits ; s'il est lui-même intérimaire, les droits
+    // de son titulaire lui sont rendus (une erreur ici n'annule pas la modification)
+    const interimService = require('./interim.service');
+    await interimService.synchroniserPourTitulaire(id).catch((e) => console.error('[Interim]', e.message));
+    await interimService.synchroniserAgent(id).catch((e) => console.error('[Interim]', e.message));
+
     return await getAgentById(id);
 
   } catch (error) {
-    await transaction.rollback();
+    if (!transaction.finished) await transaction.rollback();
     throw error;
   }
 };
@@ -536,6 +543,9 @@ const toggleAgentActif = async (id, actif) => {
   const agent = await Agent.findOne({ where: { idagents: id, del: 0 } });
   if (!agent) {
     throw new Error('Agent non trouvé');
+  }
+  if (agent.compteInterim) {
+    throw new Error('Compte d\'intérim : il est actif seulement pendant ses périodes d\'intérim (écran « Intérims »)');
   }
   await agent.update({ actif, lastModifiedDate: new Date() });
   return agent;
