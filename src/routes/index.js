@@ -29,6 +29,7 @@ const interimRoutes = require('./interim.routes');
 const adminDbExplorerRoutes = require('./admin-db-explorer.routes');
 const { authenticate, authorize } = require('../middlewares/auth.middleware');
 const { sequelize } = require('../models');
+const drhRoutes = require('./drh.routes');
 
 // Utiliser les routes
 // État du serveur et de la base, pour l'écran Paramètres (admin seulement : rien n'est exposé au public)
@@ -65,6 +66,7 @@ router.use('/admin/api-keys', apiKeyRoutes);
 router.use('/external', externalRoutes);
 router.use('/push', pushRoutes);
 router.use('/admin/db-explorer', adminDbExplorerRoutes);
+router.use('/drh', drhRoutes);
 
 // Route de test
 router.get('/health', (req, res) => {

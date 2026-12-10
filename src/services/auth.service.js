@@ -7,6 +7,7 @@ const { sendPasswordResetEmail } = require('./email.service');
 const { getAgentDirections } = require('../utils/agentDirections.util');
 const notifService = require('./notification.service');
 const interimService = require('./interim.service');
+const drhService = require('./drh.service');
 
 const LOCKOUT_THRESHOLD = 5;
 const LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutes
@@ -433,6 +434,8 @@ const login = async (identifier, password, rememberMe = false, ip = null) => {
       lectureGlobaleModules,
       globalActionPermissions,
       directions: getAgentDirections(agent),
+      // Profil DRH (signataire) ; une erreur (ex. migration pas encore passée) ne doit jamais bloquer la connexion
+      drh: agent ? await drhService.getEtatAgent(agent.idagents).catch(() => null) : null,
     },
     candidat: user.candidat,
     agent: agent,
@@ -525,6 +528,7 @@ const getProfile = async (userId) => {
     permissions,
     lectureGlobaleModules,
     directions: getAgentDirections(agent),
+    drh: agent ? await drhService.getEtatAgent(agent.idagents).catch(() => null) : null,
   };
 };
 

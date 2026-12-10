@@ -348,6 +348,23 @@ pares-frontend/src/features/dashboard/
 - **Archives** : un stage initial n'y apparaît pas tant qu'un renouvellement de sa chaîne est actif
   (`getRacinesAvecRenouvellementActif`) ; la période affichée couvre toute la chaîne.
 
+## Profil DRH (signataire, validé le 2026-10-23)
+
+- Signataire des conventions (stage, renouvellement) et des attestations, générées à partir des maquettes de
+  `templates/` (étapes suivantes, une à la fois). Ce n'est **pas un rôle** : tables `profil_drh` (ligne unique id = 1)
+  et `interim_drh` (`migration_prod_profil_drh.sql`), service `drh.service.js`, routes `/api/drh` et `/api/drh/admin`.
+- **Profil unique**, attribué par l'**admin** (écran « Profil DRH ») ; le nommer sur un autre agent le retire du
+  précédent. Signature **personnelle** (effacée au changement de titulaire) ; **cachet de la DRH** conservé.
+- **Étape obligatoire** : tant que le titulaire (ou l'intérimaire en cours) n'a pas déposé sa signature / le cachet,
+  `drhEtapeGuard` renvoie toute page agent vers `/dashboard/agent/profil-drh` (`user.drh.etapesRequises`, renvoyé par
+  la connexion et `/auth/profile` ; calcul tolérant : une erreur ne bloque jamais la connexion).
+- **Intérim** nommé par le DRH titulaire **ou l'admin**, sur une période (dates incluses), un seul à la fois (pas de
+  chevauchement) ; pendant la période **seul l'intérimaire signe**, avec **sa** signature et le **cachet de la DRH**.
+- Images : photo préparée dans le navigateur (`shared/utils/image-signature.ts` : fond clair → transparent, recadrage,
+  PNG) ; serveur : PNG vérifié, 1 Mo, `uploads/signatures-drh/` ; visibles **par leur seul propriétaire** (l'admin ne
+  voit que l'état) ; remplacer une image déjà déposée demande le mot de passe. Journal d'audit, module `DRH`.
+- Un admin ayant un profil agent reste dans l'espace admin (`espaceGuard`) : ne pas lui attribuer le profil DRH.
+
 ## Règles métier : rapport de stage (validées le 2026-10-20)
 
 - **Un seul rapport pour toute la chaîne** (demande de stage + renouvellements), porté par le stage racine.

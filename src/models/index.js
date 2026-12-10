@@ -36,6 +36,9 @@ const AutorisationRenouvellementStage = require('./AutorisationRenouvellementSta
 if (!isTestEnv) AutorisationRenouvellementStage.sync({ force: false }).catch(e => console.error('AutorisationRenouvellementStage sync:', e.message));
 // Table créée par migrations/migration_prod_autorisation_rapport.sql
 const AutorisationRapportStage = require('./AutorisationRapportStage')(sequelize);
+// Tables créées par migrations/migration_prod_profil_drh.sql
+const ProfilDrh = require('./ProfilDrh')(sequelize);
+const InterimDrh = require('./InterimDrh')(sequelize);
 
 // Module Offres
 const Offre = require('./Offre')(sequelize);
@@ -349,6 +352,10 @@ AutorisationRapportStage.belongsTo(Stage, {
   as: 'stage',
 });
 
+// Profil DRH (titulaire) et intérims → Agent
+ProfilDrh.belongsTo(Agent, { foreignKey: 'agent_idagents', as: 'titulaire' });
+InterimDrh.belongsTo(Agent, { foreignKey: 'agent_idagents', as: 'agent' });
+
 // Agent ↔ AutorisationRenouvellementStage (1:N)
 Agent.hasMany(AutorisationRenouvellementStage, {
   foreignKey: 'autorisePar',
@@ -550,6 +557,8 @@ module.exports = {
   DemandeModificationStage,
   AutorisationRenouvellementStage,
   AutorisationRapportStage,
+  ProfilDrh,
+  InterimDrh,
   
   // Offres
   Offre,
