@@ -114,7 +114,7 @@ const conventionCorps = async (d) => {
   paragraphe(doc, a(`D’autre part, **le/la Camarade ${stagiaire.nom}**, ${d.diplome}, option : ${d.option}. Tél. : ${d.telephone}.`));
 
   titreArticle(doc, 2, 'OBJET ET PROJET PEDAGOGIQUE');
-  paragraphe(doc, a(`Le stage pratique en **« ${d.domaine} »** à effectuer à la SONABHY par **le/la Camarade** se déroulera du **${dateLongue(d.dateDebut)}** au **${dateLongue(d.dateFin)}** à la **Direction ${d.direction}**.`));
+  paragraphe(doc, a(`Le stage pratique en **« ${d.domaine} »** à effectuer à la SONABHY par **le/la Camarade** se déroulera du **${dateLongue(d.dateDebut)}** au **${dateLongue(d.dateFin)}** à la **Direction ${d.direction}.**`));
   [
     "Le stage a pour objet de permettre au / à la stagiaire d'acquérir une expérience pratique en lien avec sa formation. Il ne peut en aucun cas se substituer à un emploi permanent ou temporaire au sein de la SONABHY.",
     "La présente convention est signée avant l'entrée effective du/de la stagiaire à la SONABHY.",
@@ -131,7 +131,7 @@ const conventionCorps = async (d) => {
   [
     "Durant sa période de stage, le/la stagiaire est tenu(e) de respecter les dispositions du règlement intérieur de la SONABHY, notamment celles relatives aux horaires de travail, à la discipline, à la sécurité, à l'hygiène et à la protection de l'environnement.",
     "Le/La stagiaire reconnaît avoir reçu des consignes de sûreté, de sécurité, d’hygiène, de santé et de protection de l'environnement applicables à son lieu d'affectation.",
-    `Il/Elle est tenu(e) d'exécuter avec diligence les tâches qui lui sont confiées dans le cadre de sa formation et de se conformer aux instructions de son maître de stage, **Camarade ${d.maitre}**.`,
+    `Il/Elle est tenu(e) d'exécuter avec diligence les tâches qui lui sont confiées dans le cadre de sa formation et de se conformer aux instructions de son maître de stage, **Camarade ${d.maitre}.**`,
     "En cas de manquement à ses obligations ou de comportements incompatibles avec les règles de l'entreprise, le Directeur Général de la SONABHY se réserve le droit de mettre fin au stage après information préalable du tuteur ou de la tutrice du/de la stagiaire.",
   ].forEach((t) => paragraphe(doc, a(t)));
 
@@ -166,7 +166,7 @@ const conventionCorps = async (d) => {
   paragraphe(doc, 'Le rapport doit être transmis à la Direction des Ressources Humaines dans un délai maximal d’un (01) mois à compter de la date de fin du stage.');
 
   titreArticle(doc, 10, 'DURÉE DU STAGE');
-  paragraphe(doc, a(`La présente convention est conclue pour la durée du stage pratique à effectuer du **${dateLongue(d.dateDebut)}** au **${dateLongue(d.dateFin)}** par **le/la Camarade ${stagiaire.nom}**.`));
+  paragraphe(doc, a(`La présente convention est conclue pour la durée du stage pratique à effectuer du **${dateLongue(d.dateDebut)}** au **${dateLongue(d.dateFin)}** par **le/la Camarade ${stagiaire.nom}.**`));
   paragraphe(doc, "Elle prend fin automatiquement à l'expiration de cette période, sauf résiliation anticipée dans les conditions prévues par la présente convention.");
 
   titreArticle(doc, 11, 'RESILIATION ANTICIPEE');
