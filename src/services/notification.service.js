@@ -761,9 +761,70 @@ const onDemandeTransferee = async (type, demande, direction) => {
   }
 };
 
+const lienDocumentsRH = () => `${FRONTEND}/dashboard/agent/documents-generes`;
+
+/** Agents RH prévenus sur le circuit des documents générés. */
+const prevenirAgentsRH = async (titre, message, type) => {
+  const agents = await agentsRHRenouvellement();
+  const html = emailService.buildBaseTemplate(`
+    <p class="greeting">${titre}</p>
+    <p class="message">${message}</p>
+    <div style="text-align:center;"><a href="${lienDocumentsRH()}" class="button">Ouvrir les documents</a></div>
+  `, titre);
+  for (const agent of agents) {
+    if (agent.email) {
+      await emailService.sendEmail({ to: agent.email, subject: titre, html })
+        .catch(e => console.error('❌ E-mail RH document:', e.message));
+    }
+    await inapp.push({ recipientType: 'AGENT', recipientId: agent.idagents, type, titre, message, link: lienDocumentsRH() });
+  }
+};
+
+const nomDuCandidat = (document) => `${document.stage?.candidat?.prenom || ''} ${document.stage?.candidat?.nom || ''}`.trim();
+
+/** Le candidat a joint sa signature : un agent RH vérifie la photo. */
+const onSignatureAVerifier = async (document) => {
+  await prevenirAgentsRH('Signature à vérifier',
+    `${nomDuCandidat(document)} a joint la photo de sa signature : vérifiez la convention.`, 'SIGNATURE_A_VERIFIER');
+};
+
+/** Le DRH a renvoyé un document : les agents RH le corrigent. */
+const onDocumentRenvoye = async (document) => {
+  await prevenirAgentsRH('Document renvoyé par le DRH',
+    `Le document de ${nomDuCandidat(document)} est à corriger. Motif : ${document.motifRetour}`, 'DOCUMENT_RENVOYE');
+};
+
+/** Un document attend la signature : e-mail au DRH titulaire, et à l'intérimaire pendant son intérim. */
+const onDocumentASigner = async (document) => {
+  const { ProfilDrh, InterimDrh } = require('../models');
+  const { Op } = require('sequelize');
+  const profil = await ProfilDrh.findByPk(1);
+  const jour = new Date().toISOString().slice(0, 10);
+  const interim = await InterimDrh.findOne({
+    where: { arreteLe: null, dateDebut: { [Op.lte]: jour }, dateFin: { [Op.gte]: jour } },
+    include: [{ model: Agent, as: 'agent', attributes: ['idagents', 'email'] }],
+  });
+  const lien = `${FRONTEND}/dashboard/drh`;
+  const titre = 'Document à signer';
+  const message = `Le document de ${nomDuCandidat(document)} attend votre signature.`;
+  const html = emailService.buildBaseTemplate(`
+    <p class="greeting">${titre}</p>
+    <p class="message">${message}</p>
+    <div style="text-align:center;"><a href="${lien}" class="button">Ouvrir mon espace</a></div>
+  `, titre);
+  const email = interim?.agent?.email || profil?.email;
+  if (email) await emailService.sendEmail({ to: email, subject: titre, html }).catch(e => console.error('❌ E-mail DRH:', e.message));
+  if (interim?.agent) {
+    await inapp.push({ recipientType: 'AGENT', recipientId: interim.agent.idagents, type: 'DOCUMENT_A_SIGNER', titre, message, link: lien });
+  }
+};
+
 module.exports = {
   onDemandeTransferee,
   agentsDestinataires,
+  onSignatureAVerifier,
+  onDocumentRenvoye,
+  onDocumentASigner,
   notifyAgents,
   onRenouvellementsAProgrammer,
   notifyAdmins,

@@ -30,6 +30,9 @@ const notifierCandidat = (candidatId, type, titre, message) => {
     .catch(e => console.error('❌ Notification candidat:', e.message));
 };
 
+/** Une convention jointe à la main ou un refus sort le dossier du circuit de signature. */
+const annulerCircuit = (stageId, typeDocument) => require('./documentGenere.service').annulerCircuit(stageId, typeDocument);
+
 /** Dossier de rangement d'une convention : demande de stage ou renouvellement (stage enfant). */
 const dossierConvention = (stage) => (stage.stage_parent_idstage ? 'conventions/renouvellements' : 'conventions/stages');
 
@@ -824,6 +827,7 @@ const updateStatusStage = async (id, data, file = null, agentId = null, agentCon
   delete data.dureeAccordee; // champ d'entrée uniquement, déjà reporté sur dureeStage
 
   await stage.update(data);
+  if (['ACCEPTE', 'REJETE'].includes(data.statusStage)) await annulerCircuit(stage.idstage);
 
   // Si on vient d'accepter le stage, vérifier immédiatement si la date de début
   // est déjà atteinte (date passée ou aujourd'hui) pour passer directement à EN_COURS
@@ -1745,6 +1749,7 @@ const evaluateRenouvellement = async (id, data, agentContext = null, file = null
     fileStorage.deleteFile(conventionPath);
     throw err;
   }
+  await annulerCircuit(renouvellement.stageNouveau.idstage);
 
   // Notification au candidat selon la décision
   try {
@@ -2138,6 +2143,7 @@ const createDocumentStage = async (agentId, data, file, agentContext = null) => 
   const document = attestationExistante
     ? await attestationExistante.update(champsDocument)
     : await DocumentStage.create(champsDocument);
+  await annulerCircuit(stage.idstage, data.typeDocument);
 
   // Quand une convention est jointe à un stage accepté → EN_COURS si la date de début
   // est atteinte, sinon il reste ACCEPTE jusqu'au jour J (activé par le cron)
@@ -3169,6 +3175,7 @@ const autoriserRapportStage = async (stageId, agentId, agentContext = null) => {
 module.exports = {
   // Utilitaires (exporté pour réutilisation)
   calculerDateFin,
+  statutApresConvention,
   enrichirAvecChaine,
   calculerPeutAgir,
   calculerDureeEtRepos,

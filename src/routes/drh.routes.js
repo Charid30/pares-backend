@@ -25,7 +25,8 @@ router.use(authenticate);
 // ── Administration ──────────────────────────────────────────────────────────
 router.get('/admin', authorize('ADMIN'), ctrl.getVueAdmin);
 router.get('/admin/agents', authorize('ADMIN'), ctrl.listerAgents);
-router.put('/admin/titulaire', authorize('ADMIN'), ctrl.nommerTitulaire);
+router.post('/admin/titulaire', authorize('ADMIN'), ctrl.creerCompteTitulaire);
+router.put('/admin/titulaire', authorize('ADMIN'), ctrl.modifierIdentite);
 router.delete('/admin/titulaire', authorize('ADMIN'), ctrl.retirerTitulaire);
 router.post('/admin/interims', authorize('ADMIN'), ctrl.nommerInterim(true));
 router.put('/admin/interims/:id/arreter', authorize('ADMIN'), ctrl.arreterInterim(true));

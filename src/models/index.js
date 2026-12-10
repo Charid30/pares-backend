@@ -41,6 +41,7 @@ const ProfilDrh = require('./ProfilDrh')(sequelize);
 const InterimDrh = require('./InterimDrh')(sequelize);
 // Table créée par migrations/migration_prod_numero_convention.sql
 const CompteurConvention = require('./CompteurConvention')(sequelize);
+const DocumentGenere = require('./DocumentGenere')(sequelize);
 
 // Module Offres
 const Offre = require('./Offre')(sequelize);
@@ -355,8 +356,9 @@ AutorisationRapportStage.belongsTo(Stage, {
 });
 
 // Profil DRH (titulaire) et intérims → Agent
-ProfilDrh.belongsTo(Agent, { foreignKey: 'agent_idagents', as: 'titulaire' });
+ProfilDrh.belongsTo(User, { foreignKey: 'user_idusers', as: 'compte' });
 InterimDrh.belongsTo(Agent, { foreignKey: 'agent_idagents', as: 'agent' });
+DocumentGenere.belongsTo(Stage, { foreignKey: 'stage_idstage', as: 'stage' });
 
 // Agent ↔ AutorisationRenouvellementStage (1:N)
 Agent.hasMany(AutorisationRenouvellementStage, {
@@ -562,6 +564,7 @@ module.exports = {
   ProfilDrh,
   InterimDrh,
   CompteurConvention,
+  DocumentGenere,
   
   // Offres
   Offre,

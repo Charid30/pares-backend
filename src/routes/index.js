@@ -30,6 +30,7 @@ const adminDbExplorerRoutes = require('./admin-db-explorer.routes');
 const { authenticate, authorize } = require('../middlewares/auth.middleware');
 const { sequelize } = require('../models');
 const drhRoutes = require('./drh.routes');
+const documentGenereRoutes = require('./documentGenere.routes');
 
 // Utiliser les routes
 // État du serveur et de la base, pour l'écran Paramètres (admin seulement : rien n'est exposé au public)
@@ -67,6 +68,7 @@ router.use('/external', externalRoutes);
 router.use('/push', pushRoutes);
 router.use('/admin/db-explorer', adminDbExplorerRoutes);
 router.use('/drh', drhRoutes);
+router.use('/documents-generes', documentGenereRoutes);
 
 // Route de test
 router.get('/health', (req, res) => {

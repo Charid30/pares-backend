@@ -1,4 +1,4 @@
-// Profil DRH : unicité du titulaire, signature et cachet, intérim (période, chevauchement, signataire actif).
+// Profil DRH : compte dédié du titulaire, signature et cachet, intérim (période, chevauchement, signataire actif).
 jest.mock('../../utils/fileStorage.util', () => ({
   saveFile: jest.fn(),
   readFile: jest.fn(() => Buffer.from('png')),
@@ -11,6 +11,7 @@ const fileStorage = require('../../utils/fileStorage.util');
 const drhService = require('../drh.service');
 
 const PNG = { buffer: Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(20)]) };
+const MOT_DE_PASSE = 'P@ssw0rd1';
 const jour = (decalage = 0) => new Date(Date.now() + decalage * 86400000).toISOString().slice(0, 10);
 
 let role;
@@ -18,14 +19,23 @@ let compteur = 0;
 const creerAgent = async () => {
   compteur += 1;
   const agent = await Agent.create({ nom: `NOM${compteur}`, prenom: 'Test', matricule: `M${compteur}`, email: `a${compteur}@sonabhy.bf` });
-  const user = await User.create({ username: `AGENT${compteur}`, password: 'P@ssw0rd1', role_idrole: role.idrole });
+  const user = await User.create({ username: `AGENT${compteur}`, password: MOT_DE_PASSE, role_idrole: role.idrole });
   return { agent, user };
+};
+const creerTitulaire = async () => {
+  compteur += 1;
+  const username = `drh${compteur}`;
+  await drhService.creerCompteTitulaire({
+    nom: 'OUATTARA', prenom: 'Soma', email: `drh${compteur}@sonabhy.bf`, titre: 'Chevalier', username, motDePasse: MOT_DE_PASSE, auteur: 'admin',
+  });
+  return User.findOne({ where: { username } });
 };
 const admin = { auteur: 'admin', auteurAgentId: null };
 
 beforeEach(async () => {
   await resetDb();
   role = await Role.create({ accronyme: 'APPROBATION_STG', description: 'Approbateur' });
+  await Role.create({ accronyme: 'DRH', description: 'DRH' });
   jest.clearAllMocks();
   let n = 0;
   fileStorage.saveFile.mockImplementation(() => `uploads/signatures-drh/test-${++n}.png`);
@@ -33,54 +43,75 @@ beforeEach(async () => {
 
 describe('profil DRH — titulaire', () => {
   test('un agent sans profil n\'a pas d\'état DRH', async () => {
-    const { agent } = await creerAgent();
-    expect(await drhService.getEtatAgent(agent.idagents)).toBeNull();
+    const { agent, user } = await creerAgent();
+    expect(await drhService.getEtat({ userId: user.idusers, agentId: agent.idagents })).toBeNull();
   });
 
-  test('le titulaire doit déposer signature et cachet ; ensuite plus aucune étape', async () => {
-    const { agent, user } = await creerAgent();
-    await drhService.nommerTitulaire({ agentId: agent.idagents, ...admin });
+  test('le compte créé a le rôle DRH, sans profil agent ; il dépose signature et cachet', async () => {
+    const compte = await creerTitulaire();
+    expect((await Role.findByPk(compte.role_idrole)).accronyme).toBe('DRH');
 
-    let etat = await drhService.getEtatAgent(agent.idagents);
-    expect(etat).toMatchObject({ estTitulaire: true, estSignataireActif: true, etapesRequises: ['SIGNATURE', 'CACHET'] });
+    let etat = await drhService.getEtat({ userId: compte.idusers });
+    expect(etat).toMatchObject({ estTitulaire: true, estSignataireActif: true, etapesRequises: ['SIGNATURE', 'CACHET'], nom: 'OUATTARA' });
 
-    await drhService.deposerImage({ type: 'SIGNATURE', fichier: PNG, agentId: agent.idagents, userId: user.idusers, auteur: 'drh' });
-    etat = await drhService.deposerImage({ type: 'CACHET', fichier: PNG, agentId: agent.idagents, userId: user.idusers, auteur: 'drh' });
+    await drhService.deposerImage({ type: 'SIGNATURE', fichier: PNG, userId: compte.idusers, auteur: 'drh' });
+    etat = await drhService.deposerImage({ type: 'CACHET', fichier: PNG, userId: compte.idusers, auteur: 'drh' });
     expect(etat.etapesRequises).toEqual([]);
   });
 
-  test('le profil est unique : le nommer sur un autre agent le retire du premier et efface sa signature, pas le cachet', async () => {
-    const a = await creerAgent();
-    const b = await creerAgent();
-    await drhService.nommerTitulaire({ agentId: a.agent.idagents, ...admin });
-    await drhService.deposerImage({ type: 'SIGNATURE', fichier: PNG, agentId: a.agent.idagents, userId: a.user.idusers, auteur: 'a' });
-    await drhService.deposerImage({ type: 'CACHET', fichier: PNG, agentId: a.agent.idagents, userId: a.user.idusers, auteur: 'a' });
+  test('un nouveau titulaire supprime l\'ancien compte et sa signature, pas le cachet', async () => {
+    const ancien = await creerTitulaire();
+    await drhService.deposerImage({ type: 'SIGNATURE', fichier: PNG, userId: ancien.idusers, auteur: 'a' });
+    await drhService.deposerImage({ type: 'CACHET', fichier: PNG, userId: ancien.idusers, auteur: 'a' });
 
-    await drhService.nommerTitulaire({ agentId: b.agent.idagents, ...admin });
+    const nouveau = await creerTitulaire();
 
-    expect(await drhService.getEtatAgent(a.agent.idagents)).toBeNull();
-    expect((await drhService.getEtatAgent(b.agent.idagents)).etapesRequises).toEqual(['SIGNATURE']);
+    expect((await User.findByPk(ancien.idusers)).del).toBeTruthy();
+    expect(await drhService.getEtat({ userId: ancien.idusers })).toBeNull();
+    expect((await drhService.getEtat({ userId: nouveau.idusers })).etapesRequises).toEqual(['SIGNATURE']);
     expect(fileStorage.deleteFile).toHaveBeenCalledWith('uploads/signatures-drh/test-1.png');
     expect((await ProfilDrh.findByPk(1)).cachet_path).toBe('uploads/signatures-drh/test-2.png');
+  });
+
+  test('retirer le titulaire supprime son compte', async () => {
+    const compte = await creerTitulaire();
+    const vue = await drhService.retirerTitulaire(admin);
+    expect(vue.titulaire).toBeNull();
+    expect((await User.findByPk(compte.idusers)).del).toBeTruthy();
+  });
+
+  test('refuse un nom d\'utilisateur déjà pris, même celui d\'un compte supprimé', async () => {
+    const compte = await creerTitulaire();
+    await drhService.retirerTitulaire(admin);
+    await expect(drhService.creerCompteTitulaire({
+      nom: 'A', prenom: 'B', email: 'c@sonabhy.bf', username: compte.username, motDePasse: MOT_DE_PASSE, auteur: 'admin',
+    })).rejects.toThrow('déjà utilisé');
+  });
+
+  test('modifier l\'identité garde la signature', async () => {
+    const compte = await creerTitulaire();
+    await drhService.deposerImage({ type: 'SIGNATURE', fichier: PNG, userId: compte.idusers, auteur: 'a' });
+    const vue = await drhService.modifierIdentite({ nom: 'OUATTARA', prenom: 'Soma', email: 'x@sonabhy.bf', titre: 'Officier', ...admin });
+    expect(vue.titulaire.titre).toBe('Officier');
+    expect((await ProfilDrh.findByPk(1)).signature_path).not.toBeNull();
   });
 
   test('refuse un fichier qui n\'est pas un PNG, et un agent sans profil', async () => {
     const { agent, user } = await creerAgent();
     await expect(drhService.deposerImage({ type: 'SIGNATURE', fichier: PNG, agentId: agent.idagents, userId: user.idusers }))
       .rejects.toThrow('Réservé au DRH');
-    await drhService.nommerTitulaire({ agentId: agent.idagents, ...admin });
-    await expect(drhService.deposerImage({ type: 'SIGNATURE', fichier: { buffer: Buffer.from('%PDF-1.4') }, agentId: agent.idagents, userId: user.idusers }))
+    const compte = await creerTitulaire();
+    await expect(drhService.deposerImage({ type: 'SIGNATURE', fichier: { buffer: Buffer.from('%PDF-1.4') }, userId: compte.idusers }))
       .rejects.toThrow('PNG');
   });
 
   test('remplacer une image déjà déposée demande le mot de passe', async () => {
-    const { agent, user } = await creerAgent();
-    await drhService.nommerTitulaire({ agentId: agent.idagents, ...admin });
-    await drhService.deposerImage({ type: 'SIGNATURE', fichier: PNG, agentId: agent.idagents, userId: user.idusers, auteur: 'drh' });
+    const compte = await creerTitulaire();
+    await drhService.deposerImage({ type: 'SIGNATURE', fichier: PNG, userId: compte.idusers, auteur: 'drh' });
 
-    await expect(drhService.deposerImage({ type: 'SIGNATURE', fichier: PNG, agentId: agent.idagents, userId: user.idusers, motDePasse: 'faux' }))
+    await expect(drhService.deposerImage({ type: 'SIGNATURE', fichier: PNG, userId: compte.idusers, motDePasse: 'faux' }))
       .rejects.toThrow('Mot de passe incorrect');
-    await drhService.deposerImage({ type: 'SIGNATURE', fichier: PNG, agentId: agent.idagents, userId: user.idusers, motDePasse: 'P@ssw0rd1', auteur: 'drh' });
+    await drhService.deposerImage({ type: 'SIGNATURE', fichier: PNG, userId: compte.idusers, motDePasse: MOT_DE_PASSE, auteur: 'drh' });
     expect(fileStorage.deleteFile).toHaveBeenCalledWith('uploads/signatures-drh/test-1.png');
   });
 });
@@ -88,20 +119,21 @@ describe('profil DRH — titulaire', () => {
 describe('profil DRH — intérim', () => {
   let drh;
   let interimaire;
+  const parDrh = () => ({ auteur: 'drh', auteurUserId: drh.idusers });
+  const etatInterimaire = () => drhService.getEtat({ userId: interimaire.user.idusers, agentId: interimaire.agent.idagents });
+
   beforeEach(async () => {
-    drh = await creerAgent();
+    drh = await creerTitulaire();
     interimaire = await creerAgent();
-    await drhService.nommerTitulaire({ agentId: drh.agent.idagents, ...admin });
-    await drhService.deposerImage({ type: 'SIGNATURE', fichier: PNG, agentId: drh.agent.idagents, userId: drh.user.idusers, auteur: 'drh' });
-    await drhService.deposerImage({ type: 'CACHET', fichier: PNG, agentId: drh.agent.idagents, userId: drh.user.idusers, auteur: 'drh' });
+    await drhService.deposerImage({ type: 'SIGNATURE', fichier: PNG, userId: drh.idusers, auteur: 'drh' });
+    await drhService.deposerImage({ type: 'CACHET', fichier: PNG, userId: drh.idusers, auteur: 'drh' });
   });
 
   test('pendant l\'intérim, seul l\'intérimaire signe (sa signature + le cachet de la DRH)', async () => {
-    await drhService.nommerInterim({ agentId: interimaire.agent.idagents, dateDebut: jour(0), dateFin: jour(5), auteur: 'drh', auteurAgentId: drh.agent.idagents });
+    await drhService.nommerInterim({ agentId: interimaire.agent.idagents, dateDebut: jour(0), dateFin: jour(5), ...parDrh() });
 
-    const etatInterim = await drhService.getEtatAgent(interimaire.agent.idagents);
-    expect(etatInterim).toMatchObject({ estTitulaire: false, estSignataireActif: true, etapesRequises: ['SIGNATURE'] });
-    expect((await drhService.getEtatAgent(drh.agent.idagents)).estSignataireActif).toBe(false);
+    expect(await etatInterimaire()).toMatchObject({ estTitulaire: false, estSignataireActif: true, etapesRequises: ['SIGNATURE'] });
+    expect((await drhService.getEtat({ userId: drh.idusers })).estSignataireActif).toBe(false);
 
     await drhService.deposerImage({ type: 'SIGNATURE', fichier: PNG, agentId: interimaire.agent.idagents, userId: interimaire.user.idusers, auteur: 'interim' });
     const signataire = await drhService.getSignataireActif();
@@ -113,34 +145,27 @@ describe('profil DRH — intérim', () => {
 
   test('un intérim à venir ne donne encore aucun droit ; le titulaire reste signataire', async () => {
     await drhService.nommerInterim({ agentId: interimaire.agent.idagents, dateDebut: jour(3), dateFin: jour(6), ...admin, parAdmin: true });
-    expect(await drhService.getEtatAgent(interimaire.agent.idagents)).toBeNull();
+    expect(await etatInterimaire()).toBeNull();
     expect((await drhService.getSignataireActif()).type).toBe('TITULAIRE');
   });
 
-  test('refuse les périodes qui se chevauchent, une date passée, le titulaire comme intérimaire', async () => {
+  test('refuse les périodes qui se chevauchent et une date passée', async () => {
     await drhService.nommerInterim({ agentId: interimaire.agent.idagents, dateDebut: jour(1), dateFin: jour(10), ...admin, parAdmin: true });
     const autre = await creerAgent();
     await expect(drhService.nommerInterim({ agentId: autre.agent.idagents, dateDebut: jour(5), dateFin: jour(15), ...admin, parAdmin: true }))
       .rejects.toThrow('Un intérim existe déjà');
     await expect(drhService.nommerInterim({ agentId: autre.agent.idagents, dateDebut: jour(-1), dateFin: jour(0), ...admin, parAdmin: true }))
       .rejects.toThrow('passée');
-    await expect(drhService.nommerInterim({ agentId: drh.agent.idagents, dateDebut: jour(20), dateFin: jour(25), ...admin, parAdmin: true }))
-      .rejects.toThrow('propre intérimaire');
   });
 
   test('seul le titulaire (ou l\'admin) nomme et arrête un intérim ; arrêté, le titulaire reprend', async () => {
-    await expect(drhService.nommerInterim({ agentId: interimaire.agent.idagents, dateDebut: jour(0), dateFin: jour(2), auteur: 'x', auteurAgentId: interimaire.agent.idagents }))
+    await expect(drhService.nommerInterim({ agentId: interimaire.agent.idagents, dateDebut: jour(0), dateFin: jour(2), auteur: 'x', auteurUserId: interimaire.user.idusers }))
       .rejects.toThrow('Seul le DRH titulaire');
-    const vue = await drhService.nommerInterim({ agentId: interimaire.agent.idagents, dateDebut: jour(0), dateFin: jour(2), auteur: 'drh', auteurAgentId: drh.agent.idagents });
+    const vue = await drhService.nommerInterim({ agentId: interimaire.agent.idagents, dateDebut: jour(0), dateFin: jour(2), ...parDrh() });
     expect(vue.interims[0].statut).toBe('EN_COURS');
 
-    await drhService.arreterInterim({ id: vue.interims[0].id, auteur: 'drh', auteurAgentId: drh.agent.idagents });
-    expect(await drhService.getEtatAgent(interimaire.agent.idagents)).toBeNull();
+    await drhService.arreterInterim({ id: vue.interims[0].id, ...parDrh() });
+    expect(await etatInterimaire()).toBeNull();
     expect((await drhService.getSignataireActif()).type).toBe('TITULAIRE');
-  });
-
-  test('un intérimaire en cours ne peut pas être nommé titulaire sans arrêter son intérim', async () => {
-    await drhService.nommerInterim({ agentId: interimaire.agent.idagents, dateDebut: jour(0), dateFin: jour(2), ...admin, parAdmin: true });
-    await expect(drhService.nommerTitulaire({ agentId: interimaire.agent.idagents, ...admin })).rejects.toThrow('arrêtez d\'abord');
   });
 });

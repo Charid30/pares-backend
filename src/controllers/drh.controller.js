@@ -14,11 +14,12 @@ const envoyer = (fn) => async (req, res) => {
 
 // ── Espace du DRH (titulaire ou intérimaire) ────────────────────────────────
 
-const getMonEtat = envoyer(async (req, res) =>
-  success(res, await drhService.getEtatAgent(req.user.agentId)));
+const etatDe = (req) => drhService.getEtat({ userId: req.user.id, agentId: req.user.agentId });
+
+const getMonEtat = envoyer(async (req, res) => success(res, await etatDe(req)));
 
 const getVueDrh = envoyer(async (req, res) => {
-  const etat = await drhService.getEtatAgent(req.user.agentId);
+  const etat = await etatDe(req);
   if (!etat?.estTitulaire) return error(res, 'Réservé au DRH titulaire', 403);
   return success(res, await drhService.getVue());
 });
@@ -35,7 +36,7 @@ const deposerImage = (type) => envoyer(async (req, res) =>
   }), type === 'CACHET' ? 'Cachet enregistré' : 'Signature enregistrée'));
 
 const lireImage = (type) => envoyer(async (req, res) => {
-  const contenu = await drhService.lireImage({ type, agentId: req.user.agentId });
+  const contenu = await drhService.lireImage({ type, userId: req.user.id, agentId: req.user.agentId });
   res.set('Content-Type', 'image/png');
   res.set('Cache-Control', 'no-store');
   return res.send(contenu);
@@ -44,7 +45,7 @@ const lireImage = (type) => envoyer(async (req, res) => {
 const listerAgents = envoyer(async (req, res) => success(res, await drhService.listerAgents()));
 
 const listerAgentsPourDrh = envoyer(async (req, res) => {
-  const etat = await drhService.getEtatAgent(req.user.agentId);
+  const etat = await etatDe(req);
   if (!etat?.estTitulaire) return error(res, 'Réservé au DRH titulaire', 403);
   return success(res, await drhService.listerAgents());
 });
@@ -56,28 +57,34 @@ const nommerInterim = (parAdmin) => envoyer(async (req, res) =>
     dateFin: req.body?.dateFin,
     auteur: auteurDe(req),
     auteurAgentId: req.user.agentId,
+    auteurUserId: req.user.id,
     parAdmin,
     ip: req.ip,
   }), 'Intérim enregistré'));
 
 const arreterInterim = (parAdmin) => envoyer(async (req, res) =>
   success(res, await drhService.arreterInterim({
-    id: Number(req.params.id), auteur: auteurDe(req), auteurAgentId: req.user.agentId, parAdmin, ip: req.ip,
+    id: Number(req.params.id), auteur: auteurDe(req), auteurAgentId: req.user.agentId, auteurUserId: req.user.id, parAdmin, ip: req.ip,
   }), 'Intérim arrêté'));
 
 // ── Administration ──────────────────────────────────────────────────────────
 
 const getVueAdmin = envoyer(async (req, res) => success(res, await drhService.getVue()));
 
-const nommerTitulaire = envoyer(async (req, res) =>
-  success(res, await drhService.nommerTitulaire({
-    agentId: Number(req.body?.agentId), auteur: auteurDe(req), auteurAgentId: req.user.agentId, ip: req.ip,
-  }), 'DRH titulaire nommé'));
+const creerCompteTitulaire = envoyer(async (req, res) =>
+  success(res, await drhService.creerCompteTitulaire({
+    ...req.body, auteur: auteurDe(req), auteurAgentId: req.user.agentId, ip: req.ip,
+  }), 'Compte du DRH créé'));
+
+const modifierIdentite = envoyer(async (req, res) =>
+  success(res, await drhService.modifierIdentite({
+    ...req.body, auteur: auteurDe(req), auteurAgentId: req.user.agentId, ip: req.ip,
+  }), 'Identité enregistrée'));
 
 const retirerTitulaire = envoyer(async (req, res) =>
   success(res, await drhService.retirerTitulaire({
     auteur: auteurDe(req), auteurAgentId: req.user.agentId, ip: req.ip,
-  }), 'Profil DRH retiré'));
+  }), 'DRH retiré'));
 
 module.exports = {
   getMonEtat,
@@ -89,6 +96,7 @@ module.exports = {
   nommerInterim,
   arreterInterim,
   getVueAdmin,
-  nommerTitulaire,
+  creerCompteTitulaire,
+  modifierIdentite,
   retirerTitulaire,
 };

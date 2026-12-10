@@ -352,22 +352,35 @@ pares-frontend/src/features/dashboard/
 - **Archives** : un stage initial n'y apparaît pas tant qu'un renouvellement de sa chaîne est actif
   (`getRacinesAvecRenouvellementActif`) ; la période affichée couvre toute la chaîne.
 
-## Profil DRH (signataire, validé le 2026-10-23)
+## Profil DRH (signataire, compte dédié depuis janvier 2027)
 
-- Signataire des conventions (stage, renouvellement) et des attestations, générées à partir des maquettes de
-  `templates/` (étapes suivantes, une à la fois). Ce n'est **pas un rôle** : tables `profil_drh` (ligne unique id = 1)
-  et `interim_drh` (`migration_prod_profil_drh.sql`), service `drh.service.js`, routes `/api/drh` et `/api/drh/admin`.
-- **Profil unique**, attribué par l'**admin** (écran « Profil DRH ») ; le nommer sur un autre agent le retire du
-  précédent. Signature **personnelle** (effacée au changement de titulaire) ; **cachet de la DRH** conservé.
-- **Étape obligatoire** : tant que le titulaire (ou l'intérimaire en cours) n'a pas déposé sa signature / le cachet,
-  `drhEtapeGuard` renvoie toute page agent vers `/dashboard/agent/profil-drh` (`user.drh.etapesRequises`, renvoyé par
-  la connexion et `/auth/profile` ; calcul tolérant : une erreur ne bloque jamais la connexion).
-- **Intérim** nommé par le DRH titulaire **ou l'admin**, sur une période (dates incluses), un seul à la fois (pas de
-  chevauchement) ; pendant la période **seul l'intérimaire signe**, avec **sa** signature et le **cachet de la DRH**.
-- Images : photo préparée dans le navigateur (`shared/utils/image-signature.ts` : fond clair → transparent, recadrage,
-  PNG) ; serveur : PNG vérifié, 1 Mo, `uploads/signatures-drh/` ; visibles **par leur seul propriétaire** (l'admin ne
-  voit que l'état) ; remplacer une image déjà déposée demande le mot de passe. Journal d'audit, module `DRH`.
-- Un admin ayant un profil agent reste dans l'espace admin (`espaceGuard`) : ne pas lui attribuer le profil DRH.
+- Signataire des conventions (stage, renouvellement) et des attestations. **Compte dédié** créé par l'**admin** (écran « Profil DRH ») :
+  rôle `DRH`, **aucun profil agent**, identité et distinction imprimée dans `profil_drh` (ligne unique id = 1), interface propre
+  `/dashboard/drh` (`DrhLayout`, `getDashboardRoute`). Créer un nouveau compte **supprime le précédent** et efface sa signature ;
+  le **cachet de la DRH** est conservé. Service `drh.service.js`, routes `/api/drh` et `/api/drh/admin`.
+- **Étape obligatoire** : tant que le titulaire (ou l'intérimaire en cours) n'a pas déposé sa signature / le cachet, `drhEtapeGuard`
+  renvoie vers son profil (`user.drh.etapesRequises`, calcul tolérant : une erreur ne bloque jamais la connexion).
+- **Intérim** nommé par le DRH titulaire **ou l'admin**, sur une période (dates incluses), un seul à la fois ; l'intérimaire **garde son
+  compte agent** et signe depuis son espace (« Documents à signer ») avec **sa** signature et le **cachet de la DRH**. Pendant la
+  période, **seul l'intérimaire signe**, le titulaire consulte.
+- Images : photo préparée dans le navigateur (`shared/utils/image-signature.ts`) ; serveur : PNG vérifié, 1 Mo,
+  `uploads/signatures-drh/` ; visibles **par leur seul propriétaire** ; remplacer une image demande le mot de passe. Journal d'audit, module `DRH`.
+
+## Convention et attestation générées (janvier 2027)
+
+- **Circuit** (`documentGenere.service.js`, table `document_genere`, routes `/api/documents-generes`), convention de stage et de renouvellement :
+  1. Dossier approuvé (`PROGRAMMATION_EN_COURS`) → l'**agent RH** complète diplôme, option, téléphone, maître de stage (genre, fonction) et dates.
+  2. **SIGNATURE_CANDIDAT** : le candidat lit le projet (écran « Ma convention »), écrit « Lu et approuvé » et signe sur une feuille, joint la photo.
+     Une nouvelle photo pour chaque renouvellement.
+  3. **VERIFICATION_RH** : photo acceptée, ou refusée avec un motif (le candidat recommence).
+  4. **SIGNATURE_DRH** : le signataire en fonction lit et signe, ou renvoie avec un motif (**A_CORRIGER**). Une convention corrigée repart chez le candidat.
+  5. **SIGNE** : numéro `AA-MMNNN`, PDF dans `document_stage`, stage Accepté / En cours (`statutApresConvention`), renouvellement Accepté, photo effacée.
+- **Attestation**, sur un rapport **VALIDE** : préparée par l'agent RH (numéro) → SIGNATURE_DRH → SIGNE, sans passer par le candidat.
+- **Mode manuel conservé en secours** : joindre un PDF à la main ou refuser le dossier le sort du circuit (`annulerCircuit`, statut ANNULE).
+- **PDF** (`utils/documentPdf.util.js`) : texte de la maquette écrit dans le code, accordé au genre ; fond tiré des fichiers Word (`templates/fonds/`).
+  **Modifier une maquette = modifier ce fichier** et, si l'en-tête change, réexporter le fond. Noms en dur à tenir à jour : le DG. Un PDF sans signature porte « PROJET ».
+- Droits : admin ; agent VALIDER (STAGE ou RENOUVELLEMENT selon le dossier) ou ATTESTER / CREER (attestation), cloisonné par direction sauf rôle à lecture globale.
+  Photo : `uploads/signatures-candidats/`, lisible seulement à travers le projet de convention.
 
 ## Règles métier : rapport de stage (validées le 2026-10-20)
 
