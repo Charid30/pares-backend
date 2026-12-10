@@ -127,6 +127,7 @@ describe('evaluateRenouvellement', () => {
     const convention = await DocumentStage.findOne({ where: { stage_idstage: stageNouveau.idstage, typeDocument: 'CONVENTION' } });
     expect(convention.document_path).toBe('uploads/conventions/renouvellements/fake-path.pdf'); // rangée avec les conventions des renouvellements
     expect(convention.agents_idagents).toBe(agent.idagents);
+    expect(convention.numeroConvention).toBe(`${stageNouveau.dateDebutEffective.slice(2, 4)}-${stageNouveau.dateDebutEffective.slice(5, 7)}001`);
   });
 
   test('ACCEPTER avec la convention et une date de début future : reste ACCEPTE', async () => {

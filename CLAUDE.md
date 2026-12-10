@@ -267,6 +267,10 @@ pares-frontend/src/features/dashboard/
 - **Un stage n'est validé que lorsque sa convention est jointe.** Statut après convention :
   **ACCEPTE** si la date de début n'est pas arrivée, **EN_COURS** si elle l'est (`statutApresConvention`).
   Le job n'active (ACCEPTE → EN_COURS) **que les stages ayant une convention**.
+- **Numéro de convention** (2026-11-01, stage et renouvellement, même série) : `AA-MMNNN`, ex. `27-01001` = 1re convention des
+  stages commençant en janvier 2027 ; le compteur repart à 001 chaque mois (`compteur_convention`,
+  `attribuerNumeroConvention`). Attribué quand la convention est jointe, d'après la date de début du stage ; conservé si la
+  convention est remplacée ou si les dates changent ; jamais réutilisé. Les conventions d'avant la migration restent sans numéro.
 - Compteurs / statistiques / tableaux de bord : les **demandes** ne comptent que les stages racines
   (`stage_parent_idstage: null`) ; « en cours » compte tous les stagiaires réellement en stage (renouvellements inclus).
 - **Tableau de bord admin** (design Bento, 2026-10-31) : `dashboard.service.js` → `aTraiter` (tous les dossiers qui

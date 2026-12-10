@@ -17,6 +17,7 @@ const { Op, literal } = require('sequelize');
 const emailService = require('./email.service');
 const notifService = require('./notification.service');
 const inappService = require('./inapp.service');
+const { attribuerNumeroConvention } = require('./numeroConvention.service');
 
 /**
  * Notification in-app + push au candidat, indépendante de l'e-mail : un échec SMTP ne doit pas
@@ -31,6 +32,9 @@ const notifierCandidat = (candidatId, type, titre, message) => {
 
 /** Dossier de rangement d'une convention : demande de stage ou renouvellement (stage enfant). */
 const dossierConvention = (stage) => (stage.stage_parent_idstage ? 'conventions/renouvellements' : 'conventions/stages');
+
+/** Date de début connue d'un stage, pour le numéro de convention (aujourd'hui s'il n'y en a aucune). */
+const dateDebutDuStage = (stage) => stage.dateDebutEffective || stage.dateDebutProposee || stage.dateDebutSouhaitee || null;
 
 // Avant la convention, une demande de stage peut encore être refusée
 const STATUTS_AVANT_CONVENTION = ['EN_ATTENTE', 'EN_COURS_DE_TRAITEMENT', 'PROGRAMMATION_EN_COURS'];
@@ -809,6 +813,7 @@ const updateStatusStage = async (id, data, file = null, agentId = null, agentCon
       document_path: conventionPath,
       document_filename: file.originalname,
       document_size: file.size,
+      numeroConvention: await attribuerNumeroConvention(data.dateDebutEffective),
       dateEmission: data.dateDebutEffective,
       dateExpiration: data.dateFinEffective,
     });
@@ -1141,6 +1146,7 @@ const remplacerConventionStage = async (stageId, agentId, file, agentContext = n
     document_path: nouveauPath,
     document_filename: file.originalname,
     document_size: file.size,
+    numeroConvention: await attribuerNumeroConvention(dateDebutDuStage(stage)),
     dateEmission: new Date(),
   });
   return doc;
@@ -1292,7 +1298,7 @@ const getAllRenouvellements = async (filters = {}, agentContext = null) => {
           as: 'documents',
           where: { typeDocument: 'CONVENTION', del: 0 },
           required: false,
-          attributes: ['document_filename'],
+          attributes: ['document_filename', 'numeroConvention'],
         }],
       },
     ],
@@ -1717,6 +1723,7 @@ const evaluateRenouvellement = async (id, data, agentContext = null, file = null
           document_path: conventionPath,
           document_filename: file.originalname,
           document_size: file.size,
+          numeroConvention: await attribuerNumeroConvention(dateDebutEffectiveNouveau || dateDebutDuStage(renouvellement.stageNouveau), transaction),
           dateEmission: dateDebutEffectiveNouveau || new Date().toISOString().split('T')[0],
           dateExpiration: dateFinEffectiveNouveau,
         }, { transaction });
@@ -2120,6 +2127,7 @@ const createDocumentStage = async (agentId, data, file, agentContext = null) => 
     document_filename: file.originalname,
     document_size: file.size,
     numeroAttestation: data.numeroAttestation || null,
+    numeroConvention: data.typeDocument === 'CONVENTION' ? await attribuerNumeroConvention(dateDebutDuStage(stage)) : null,
     emetteurNom: data.emetteurNom || null,
     emetteurFonction: data.emetteurFonction || null,
     dateEmission: data.dateEmission,

@@ -39,6 +39,8 @@ const AutorisationRapportStage = require('./AutorisationRapportStage')(sequelize
 // Tables créées par migrations/migration_prod_profil_drh.sql
 const ProfilDrh = require('./ProfilDrh')(sequelize);
 const InterimDrh = require('./InterimDrh')(sequelize);
+// Table créée par migrations/migration_prod_numero_convention.sql
+const CompteurConvention = require('./CompteurConvention')(sequelize);
 
 // Module Offres
 const Offre = require('./Offre')(sequelize);
@@ -559,6 +561,7 @@ module.exports = {
   AutorisationRapportStage,
   ProfilDrh,
   InterimDrh,
+  CompteurConvention,
   
   // Offres
   Offre,

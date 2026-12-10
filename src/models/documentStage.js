@@ -42,6 +42,10 @@ module.exports = (sequelize) => {
       type: DataTypes.STRING(100),
       unique: true,
     },
+    numeroConvention: {
+      type: DataTypes.STRING(20),
+      unique: true,
+    },
     emetteurNom: {
       type: DataTypes.STRING(255),
     },
