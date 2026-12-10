@@ -368,6 +368,12 @@ pares-frontend/src/features/dashboard/
 
 ## Convention et attestation générées (janvier 2027)
 
+- **Sur main depuis le 2026-12-10** (repris de `feature/convention-automatique` : profil DRH, numérotation, documents générés ;
+  l'ancien design que portait la branche n'a **pas** été repris). Migrations : `migration_prod_profil_drh.sql`,
+  `migration_prod_numero_convention.sql`, `migration_prod_compte_drh_documents_generes.sql`.
+- **Deux intérims distincts** : l'**intérim des agents** (`interim.service.js`, écran admin « Intérims ») donne les droits d'un
+  agent à un intérimaire ; l'**intérim du DRH** (`interim_drh`, écran « Profil DRH ») désigne qui **signe** à la place du DRH.
+
 - **Circuit** (`documentGenere.service.js`, table `document_genere`, routes `/api/documents-generes`), convention de stage et de renouvellement :
   1. Dossier approuvé (`PROGRAMMATION_EN_COURS`) → l'**agent RH** complète diplôme, option, téléphone, maître de stage (genre, fonction) et dates.
   2. **SIGNATURE_CANDIDAT** : le candidat lit le projet (écran « Ma convention »), écrit « Lu et approuvé » et signe sur une feuille, joint la photo.
