@@ -95,6 +95,10 @@ pares-frontend/src/features/dashboard/
 - **Toujours** dans `pares-backend/migrations/`, nommées `migration_prod_<description>.sql`.
 - **Idempotentes** : `CREATE TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`, `INSERT IGNORE`…
   (l'historique `_migrations_history` évite de rejouer, mais un échec à mi-parcours doit pouvoir être relancé).
+- **Ordre = ordre alphabétique des noms de fichier** (`run-migrations.js`) : une migration qui modifie une table doit avoir un
+  nom qui trie **après** celle qui la crée. Incident du 2026-12-11 : `…_compte_drh_documents_generes.sql` (ALTER `profil_drh`)
+  passait avant `…_profil_drh.sql` (CREATE) → échec en production, déploiement arrêté, page de maintenance laissée en place.
+  Renommée `migration_prod_profil_drh_compte_documents_generes.sql`. Tester sur une copie **dans l'état de la production**.
 
 ### Backend
 - `getUserRoles(user)` est **synchrone** : jamais `await getUserRoles(...)`.
@@ -370,7 +374,7 @@ pares-frontend/src/features/dashboard/
 
 - **Sur main depuis le 2026-12-10** (repris de `feature/convention-automatique` : profil DRH, numérotation, documents générés ;
   l'ancien design que portait la branche n'a **pas** été repris). Migrations : `migration_prod_profil_drh.sql`,
-  `migration_prod_numero_convention.sql`, `migration_prod_compte_drh_documents_generes.sql`.
+  `migration_prod_numero_convention.sql`, `migration_prod_profil_drh_compte_documents_generes.sql`.
 - **Deux intérims distincts** : l'**intérim des agents** (`interim.service.js`, écran admin « Intérims ») donne les droits d'un
   agent à un intérimaire ; l'**intérim du DRH** (`interim_drh`, écran « Profil DRH ») désigne qui **signe** à la place du DRH.
 

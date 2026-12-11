@@ -1,5 +1,5 @@
 -- =============================================================================
--- Migration : compte DRH dédié et circuit des documents générés — janvier 2027
+-- Migration : compte DRH dédié (passe APRÈS migration_prod_profil_drh.sql, qui crée profil_drh — ordre alphabétique) et circuit des documents générés — janvier 2027
 --
 -- Rôle DRH : compte créé par l'admin, sans profil agent ; l'intérimaire garde son compte agent.
 -- profil_drh : le titulaire devient un compte (user_idusers) avec son identité. La colonne agent_idagents
