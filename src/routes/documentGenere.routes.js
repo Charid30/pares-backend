@@ -8,6 +8,7 @@ const { authenticate, authorize } = require('../middlewares/auth.middleware');
 
 // Photo de la feuille signée, préparée par le navigateur — vérifiée (signature PNG, 1 Mo) dans le service
 const upload = multer({
+  defParamCharset: 'utf8', // noms de fichiers accentués : les navigateurs les envoient en UTF-8 (sinon « é » devient « Ã© »)
   storage: multer.memoryStorage(),
   limits: { fileSize: 1024 * 1024 },
   fileFilter: (req, file, cb) => (file.mimetype === 'image/png'

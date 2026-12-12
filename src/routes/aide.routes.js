@@ -17,6 +17,7 @@ const {
 
 // Configuration de multer
 const upload = multer({
+  defParamCharset: 'utf8', // noms de fichiers accentués : les navigateurs les envoient en UTF-8 (sinon « é » devient « Ã© »)
   storage: multer.memoryStorage(),
   limits: { fileSize: 1 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {

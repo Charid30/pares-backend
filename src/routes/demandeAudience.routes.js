@@ -10,6 +10,7 @@ const demandeAudienceController = require('../controllers/demandeAudience.contro
 // Multer — stockage en mémoire, PDF uniquement, 5 Mo max
 const storage = multer.memoryStorage();
 const upload = multer({
+  defParamCharset: 'utf8', // noms de fichiers accentués : les navigateurs les envoient en UTF-8 (sinon « é » devient « Ã© »)
   storage,
   limits: { fileSize: 1 * 1024 * 1024 }, // 1 Mo
   fileFilter: (req, file, cb) => {

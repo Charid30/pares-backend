@@ -23,6 +23,7 @@ const {
 
 // Configuration de multer pour l'upload de fichiers
 const upload = multer({
+  defParamCharset: 'utf8', // noms de fichiers accentués : les navigateurs les envoient en UTF-8 (sinon « é » devient « Ã© »)
   storage: multer.memoryStorage(),
   limits: {
     fileSize: 1 * 1024 * 1024, // 1 Mo max
@@ -39,6 +40,7 @@ const upload = multer({
 
 // Upload pour les demandes de modification : PDF uniquement (demande manuscrite scannée)
 const uploadModif = multer({
+  defParamCharset: 'utf8', // noms de fichiers accentués : les navigateurs les envoient en UTF-8 (sinon « é » devient « Ã© »)
   storage: multer.memoryStorage(),
   limits: { fileSize: 1 * 1024 * 1024 }, // 1 Mo max
   fileFilter: (req, file, cb) => {
@@ -52,6 +54,7 @@ const uploadModif = multer({
 
 // Upload pour les rapports de stage : 5 Mo max (document multi-pages)
 const uploadRapport = multer({
+  defParamCharset: 'utf8', // noms de fichiers accentués : les navigateurs les envoient en UTF-8 (sinon « é » devient « Ã© »)
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 }, // 5 Mo max
   fileFilter: (req, file, cb) => {
@@ -65,6 +68,7 @@ const uploadRapport = multer({
 
 // Upload pour les conventions de stage : 5 Mo max (PDF multi-pages pouvant dépasser 1 Mo)
 const uploadConvention = multer({
+  defParamCharset: 'utf8', // noms de fichiers accentués : les navigateurs les envoient en UTF-8 (sinon « é » devient « Ã© »)
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 }, // 5 Mo max
   fileFilter: (req, file, cb) => {
@@ -81,6 +85,7 @@ const uploadConvention = multer({
 const TAILLE_MAX_ATTESTATION = 10 * 1024 * 1024;
 const TAILLE_MAX_CONVENTION = 5 * 1024 * 1024;
 const uploadDocumentStage = multer({
+  defParamCharset: 'utf8', // noms de fichiers accentués : les navigateurs les envoient en UTF-8 (sinon « é » devient « Ã© »)
   storage: multer.memoryStorage(),
   limits: { fileSize: TAILLE_MAX_ATTESTATION },
   fileFilter: (req, file, cb) => {

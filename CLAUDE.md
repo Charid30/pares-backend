@@ -122,6 +122,10 @@ pares-frontend/src/features/dashboard/
   `up(connection, { uploadsRoot, log })` — réservé aux opérations qui touchent les fichiers déposés.
   Test sur une copie : `DB_NAME=pares_db_test MIGRATION_UPLOADS_ROOT=<copie de uploads> node scripts/run-migrations.js`.
 - Upload d'un document de stage (`POST /stages/documents`) : **`dateEmission` est obligatoire**.
+- **Noms de fichiers accentués** (2026-12-12) : toute configuration `multer({...})` doit avoir `defParamCharset: 'utf8'`, sinon
+  « é » devient « Ã© » (multer lit le nom en latin1, les navigateurs l'envoient en UTF-8). Noms déjà abîmés réparés par
+  `migration_prod_noms_fichiers_utf8.js` (524 sur la copie de prod, toutes les colonnes `*_filename`, fichiers sur disque inchangés).
+  Test : `stage.documentsTaille.test.js`.
 - **Lecture d'un dossier par son numéro (audit 2026-11-04)** : fiche, pièces, convention et rapport d'un stage
   (`GET /stages/:id`, `/:id/documents/:type`, `/:id/convention`, `/rapports/:id`…) passent par
   `buildDocumentStageAccess` + `assertLectureStage` : candidat = ses stages, agent = permission STAGE ou RENOUVELLEMENT

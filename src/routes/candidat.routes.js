@@ -8,6 +8,7 @@ const { authenticate, authorize } = require('../middlewares/auth.middleware');
 // Configuration multer pour les fichiers (max 1 Mo par fichier, PDF uniquement)
 const storage = multer.memoryStorage();
 const upload = multer({
+  defParamCharset: 'utf8', // noms de fichiers accentués : les navigateurs les envoient en UTF-8 (sinon « é » devient « Ã© »)
   storage: storage,
   limits: {
     fileSize: 1 * 1024 * 1024, // 1 Mo max par fichier (appliqué individuellement)
@@ -124,6 +125,7 @@ router.get('/stages/:id/rapport', candidatController.getRapportStage);
  * File: rapportPdf (PDF uniquement, max 5MB pour les rapports)
  */
 const uploadRapport = multer({
+  defParamCharset: 'utf8', // noms de fichiers accentués : les navigateurs les envoient en UTF-8 (sinon « é » devient « Ã© »)
   storage: storage,
   limits: {
     fileSize: 5 * 1024 * 1024, // 5 MB max pour les rapports

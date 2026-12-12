@@ -41,3 +41,20 @@ test('convention : 5 Mo au plus', async () => {
   expect(statut).toBe(400);
   expect(corps.message).toContain('5 Mo pour une convention');
 });
+
+// Noms de fichiers accentués (2026-12-12) : multer lit les noms en UTF-8 (defParamCharset), plus « numÃ©rique »
+test('un nom de fichier accentué arrive intact', async () => {
+  const app = express();
+  let nomRecu = null;
+  app.post('/nom', routes.uploadDocumentStage.single('document'), (req, res) => { nomRecu = req.file.originalname; res.json({ ok: true }); });
+  const srv = await new Promise(resolve => { const s = app.listen(0, () => resolve(s)); });
+  try {
+    const form = new FormData();
+    form.append('typeDocument', 'ATTESTATION');
+    form.append('document', new Blob([Buffer.from('%PDF-1.4')], { type: 'application/pdf' }), 'Fichier numérique — Aïda Cédric.pdf');
+    await fetch(`http://127.0.0.1:${srv.address().port}/nom`, { method: 'POST', body: form });
+    expect(nomRecu).toBe('Fichier numérique — Aïda Cédric.pdf');
+  } finally {
+    await new Promise(resolve => srv.close(resolve));
+  }
+});
