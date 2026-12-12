@@ -1840,6 +1840,73 @@ const resoumettreRenouvellement = async (id, candidatId, files = {}) => {
 /**
  * Obtenir tous les rapports (pour agents)
  */
+/**
+ * Conventions jointes à toute la chaîne d'un rapport (demande de stage + renouvellements), pour les voir et les
+ * imprimer depuis la fenêtre du rapport (2026-12-12). Le rapport est porté par le stage racine ; les renouvellements
+ * descendent de lui (stage_parent_idstage). Ajoute à chaque rapport : conventions = [{ idstage, iddocument,
+ * filename, numeroConvention, renouvellement, dateDebut, dateFin }], de la plus ancienne à la plus récente.
+ * La lecture du PDF passe ensuite par GET /stages/:idstage/convention (mêmes contrôles d'accès que le reste du dossier).
+ * @param {object[]} rapports - rapports en JSON, avec stage.idstage et stage.candidats_idcandidats
+ */
+const ajouterConventionsChaine = async (rapports) => {
+  const candidatIds = [...new Set(rapports.map(r => r.stage?.candidats_idcandidats).filter(Boolean))];
+  if (!candidatIds.length) return rapports.map(r => ({ ...r, conventions: [] }));
+
+  const stages = await Stage.findAll({
+    where: { candidats_idcandidats: { [Op.in]: candidatIds }, del: 0 },
+    attributes: ['idstage', 'stage_parent_idstage', 'dateDebutEffective', 'dateFinEffective'],
+  });
+  const enfants = new Map();
+  for (const s of stages) {
+    if (!s.stage_parent_idstage) continue;
+    if (!enfants.has(s.stage_parent_idstage)) enfants.set(s.stage_parent_idstage, []);
+    enfants.get(s.stage_parent_idstage).push(s);
+  }
+  const parId = new Map(stages.map(s => [s.idstage, s]));
+  const chaineDe = (racineId) => {
+    const ids = [];
+    const aVoir = [racineId];
+    while (aVoir.length && ids.length < 50) {
+      const id = aVoir.shift();
+      ids.push(id);
+      for (const e of enfants.get(id) || []) aVoir.push(e.idstage);
+    }
+    return ids;
+  };
+
+  const chaines = new Map(rapports.map(r => [r.idrapport, r.stage?.idstage ? chaineDe(r.stage.idstage) : []]));
+  const tousIds = [...new Set([...chaines.values()].flat())];
+  const documents = tousIds.length ? await DocumentStage.findAll({
+    where: { stage_idstage: { [Op.in]: tousIds }, typeDocument: 'CONVENTION', del: 0 },
+    attributes: ['iddocument', 'stage_idstage', 'document_filename', 'numeroConvention'],
+    order: [['iddocument', 'ASC']],
+  }) : [];
+  // Une convention par stage : la plus récente (une convention remplacée garde sa ligne la plus haute)
+  const parStage = new Map();
+  for (const d of documents) parStage.set(d.stage_idstage, d);
+
+  return rapports.map(r => {
+    const racine = r.stage?.idstage;
+    const conventions = (chaines.get(r.idrapport) || [])
+      .filter(id => parStage.has(id))
+      .map(id => {
+        const d = parStage.get(id);
+        const s = parId.get(id);
+        return {
+          idstage: id,
+          iddocument: d.iddocument,
+          filename: d.document_filename,
+          numeroConvention: d.numeroConvention || null,
+          renouvellement: id !== racine,
+          dateDebut: s?.dateDebutEffective || null,
+          dateFin: s?.dateFinEffective || null,
+        };
+      })
+      .sort((a, b) => String(a.dateDebut || '').localeCompare(String(b.dateDebut || '')));
+    return { ...r, conventions };
+  });
+};
+
 const getAllRapports = async (filters = {}) => {
   const where = { del: 0 };
 
@@ -1887,13 +1954,13 @@ const getAllRapports = async (filters = {}) => {
       const cid = s.candidats_idcandidats;
       cumulParCandidat[cid] = (cumulParCandidat[cid] ?? 0) + (s.dureeStage ?? 0);
     }
-    return rapports.map(r => {
+    return ajouterConventionsChaine(rapports.map(r => {
       const cid = r.stage?.candidats_idcandidats;
       return { ...r.toJSON(), moisConsommes: cid !== undefined ? (cumulParCandidat[cid] ?? 0) : 0 };
-    });
+    }));
   }
 
-  return rapports.map(r => ({ ...r.toJSON(), moisConsommes: 0 }));
+  return ajouterConventionsChaine(rapports.map(r => ({ ...r.toJSON(), moisConsommes: 0 })));
 };
 
 /**
@@ -1922,7 +1989,8 @@ const getRapportById = async (id, access) => {
 
   await assertLectureStage(access, rapport.stage, 'Rapport non trouvé');
 
-  return rapport;
+  const [avecConventions] = await ajouterConventionsChaine([rapport.toJSON()]);
+  return avecConventions;
 };
 
 /**
