@@ -337,8 +337,7 @@ const transfererStageSchema = Joi.object({
 
 /**
  * Schéma de validation pour approuver un stage. La date de début proposée est
- * optionnelle mais, si fournie, doit obligatoirement être le 1er ou le 15 du mois
- * (jours officiels de démarrage des stages).
+ * optionnelle mais, si fournie, doit être le 1er du mois (le 15 est réservé aux agents RH, avec la convention).
  */
 const approuverStageSchema = Joi.object({
   nomMaitreStage: Joi.string().trim().min(2).max(150).required().messages({
@@ -347,13 +346,14 @@ const approuverStageSchema = Joi.object({
     'string.min': 'Le nom du maître de stage doit contenir au moins 2 caractères',
   }),
   dateDebutProposee: Joi.date().optional().allow(null, '').custom((value, helpers) => {
-    const jour = new Date(value).getUTCDate();
-    if (jour !== 1 && jour !== 15) {
+    // Les approbateurs ne proposent que le 1er du mois (2026-12-13) ; le 15 reste possible pour les
+    // agents RH, qui fixent la date définitive avec la convention (cas urgents).
+    if (new Date(value).getUTCDate() !== 1) {
       return helpers.error('date.jourInvalide');
     }
     return value;
   }).messages({
-    'date.jourInvalide': 'La date proposée doit être le 1er ou le 15 du mois',
+    'date.jourInvalide': 'La date proposée doit être le 1er du mois',
   }),
 });
 

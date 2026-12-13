@@ -209,6 +209,21 @@ const createStage = async (candidatId, data, files) => {
  *   Si isSystemRole=false, seuls les stages de la direction de l'agent sont retournés.
  *   Si absent ou isSystemRole=true, tous les stages sont retournés.
  */
+/**
+ * Ordre de la liste des demandes. Demandes approuvées (« En cours de programmation ») : de la plus récemment
+ * approuvée à la plus ancienne (demande des agents RH, 2026-12-13). Sinon : une demande resoumise après rejet
+ * remonte comme une nouvelle demande (date de resoumission, sinon date de création).
+ */
+const ordreListeStages = (statusStage) => {
+  if (statusStage === 'PROGRAMMATION_EN_COURS') {
+    return [
+      [literal('COALESCE(`stage`.`dateApprobation`, `stage`.`lastmodifiedDate`)'), 'DESC'],
+      ['idstage', 'DESC'],
+    ];
+  }
+  return [[literal('COALESCE(`stage`.`dateResoumission`, `stage`.`createdDate`)'), 'DESC']];
+};
+
 const getAllStages = async (filters = {}, agentContext = null) => {
   const { page = 1, limit = 10, statusStage, excludeStatus, typeStage, domaineStage, directionId, search, moisPropose } = filters;
   const offset = (page - 1) * limit;
@@ -328,9 +343,7 @@ const getAllStages = async (filters = {}, agentContext = null) => {
         'lettreRecommandation', 'dernierDiplome'
       ]
     },
-    // Une demande resoumise après rejet doit remonter comme une nouvelle demande à traiter :
-    // on trie sur la date de resoumission si elle existe, sinon sur la date de création.
-    order: [[literal('COALESCE(`stage`.`dateResoumission`, `stage`.`createdDate`)'), 'DESC']],
+    order: ordreListeStages(statusStage),
     limit: parseInt(limit),
     offset: parseInt(offset),
     distinct: true
@@ -2875,6 +2888,7 @@ const approuverStage = async (stageId, agentUsername, agentContext = null, dateD
     statusStage: 'PROGRAMMATION_EN_COURS',
     dateDebutProposee: dateDebutProposee || null,
     nomMaitreStage: nomMaitreStage || null,
+    dateApprobation: new Date(),
     lastmodifiedDate: new Date(),
   });
 
@@ -2905,6 +2919,7 @@ const annulerApprobationStage = async (stageId) => {
     statusStage: 'EN_COURS_DE_TRAITEMENT',
     dateDebutProposee: null,
     nomMaitreStage: null,
+    dateApprobation: null,
     lastmodifiedDate: new Date(),
   });
 

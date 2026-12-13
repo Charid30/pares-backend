@@ -233,6 +233,11 @@ pares-frontend/src/features/dashboard/
      stages racines uniquement) — plus de bouton « Traiter ».
   3. **Approuver** (agent APPROUVER de la direction, depuis En attente ou En traitement, avec une date proposée)
      → **En cours de programmation** (`PROGRAMMATION_EN_COURS` ; libellé unique partout, plus « Approuvé »).
+     **Date proposée : le 1er du mois seulement** (2026-12-13, `approuverStageSchema` + listes des écrans admin et agent) ; le 15
+     reste possible pour les agents RH, qui fixent la date définitive avec la convention (cas urgents). La date d'approbation est
+     enregistrée (`stage.dateApprobation`, effacée au retour « En traitement ») : la liste « En cours de programmation » est classée
+     de la plus récemment approuvée à la plus ancienne (`ordreListeStages`). Migration `migration_prod_stage_date_approbation.sql`
+     (dates reprises du journal d'audit `STAGE_APPROUVE`). Test : `stage.approbationTri.test.js`.
   4. **Convention** jointe par les **agents RH** (permission VALIDER ; rôle à lecture globale, ex. SOUS_ADMIN RH /
      Christine) — ils peuvent fixer la date de début → **En cours** si la date est arrivée, sinon **Accepté**, avec le
      message au candidat « Votre stage commence dans X jours ». Les approbateurs ne joignent pas de convention.

@@ -155,6 +155,11 @@ module.exports = (sequelize) => {
       allowNull: true,
       comment: 'Date de début proposée par l\'agent lors de l\'approbation (1er ou 15 du mois uniquement)',
     },
+    // Date de la dernière approbation (passage « En cours de programmation ») : tri de la liste des demandes approuvées
+    dateApprobation: {
+      type: DataTypes.DATE,
+      allowNull: true,
+    },
     nomMaitreStage: {
       type: DataTypes.STRING(150),
       allowNull: true,
