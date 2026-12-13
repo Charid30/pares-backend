@@ -10,7 +10,8 @@
     "dev": "nodemon server.js",
     "seed:admin": "node src/scripts/seedAdmin.js",
     "seed:starter": "node src/scripts/seed_starter.js",
-    "migrate": "node scripts/run-migrations.js"
+    "migrate": "node scripts/run-migrations.js",
+    "postinstall": "puppeteer browsers install chrome"
   },
   "keywords": [
     "PARES",
@@ -45,6 +46,7 @@
     "nodemailer": "^10.3.1",
     "pdf-lib": "^1.17.1",
     "pdfkit": "^0.19.1",
+    "puppeteer": "25.13.0",
     "sequelize": "^6.37.7",
     "web-push": "^3.6.7",
     "winston": "^3.19.0",
@@ -54,5 +56,8 @@
     "jest": "^30.4.2",
     "nodemon": "^3.1.14",
     "sqlite3": "^6.0.1"
+  },
+  "allowScripts": {
+    "puppeteer@25.13.0": true
   }
 }

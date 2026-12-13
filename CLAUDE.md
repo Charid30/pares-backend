@@ -286,6 +286,16 @@ pares-frontend/src/features/dashboard/
   convention est remplacée ou si les dates changent ; jamais réutilisé. Les conventions d'avant la migration restent sans numéro.
 - Compteurs / statistiques / tableaux de bord : les **demandes** ne comptent que les stages racines
   (`stage_parent_idstage: null`) ; « en cours » compte tous les stagiaires réellement en stage (renouvellements inclus).
+- **Rapport de programmation** (2026-12-13, modèle de la DRH `stage.xlsx`) : `GET /stages/rapport-programmation?annee=&format=xlsx|pdf`
+  (`rapportProgrammation.service.js`), **admin et rôles à lecture globale sur STAGE** (agents RH) ; écrans : menu « Exporter » de Stages
+  (admin) et bouton « Rapport » de « Stage (Vue globale) » (`shared/components/rapport-programmation`). Demandes seules (pas les
+  renouvellements). Programmé = convention jointe (accepté, en cours, expiré, rapport soumis, terminé), compté au **mois du début** ;
+  suspendus et annulés à part ; en attente de programmation = `PROGRAMMATION_EN_COURS`, au mois de la date proposée. Par mois ×
+  direction × genre (colonne « Non renseigné » si un genre manque), récapitulatif mensuel, matrice direction × mois, cumul, feuille
+  « Liste des stagiaires ». **PDF par Puppeteer** comme MICA (`impressionPdf.service.js`, Chrome sans JavaScript ni réseau) :
+  Chrome est téléchargé par `npm install` (`postinstall`, `allowScripts`) dans `.cache/puppeteer` du projet (`.puppeteerrc.cjs`)
+  — le serveur doit joindre Internet au déploiement ; sans Chrome, seul le PDF échoue (message), l'Excel reste disponible.
+  Test : `rapportProgrammation.test.js`.
 - **Tableau de bord admin** (design Bento, 2026-10-31) : `dashboard.service.js` → `aTraiter` (tous les dossiers qui
   attendent une action ; une demande à examiner = En attente **ou** En traitement, car le passage est automatique après
   1 h), `stagesParDirection`, `stagesBientotTermines`. Taux de validation = acceptées / décidées (acceptée = convention

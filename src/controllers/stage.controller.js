@@ -1354,7 +1354,46 @@ const evaluerDemandeModification = async (req, res) => {
   }
 };
 
+/**
+ * Rapport de programmation des stagiaires (modèle de la DRH), en Excel ou en PDF.
+ * GET /api/stages/rapport-programmation?annee=2027&format=xlsx|pdf
+ * Admin et rôles à lecture globale sur STAGE (agents RH) : toutes les directions.
+ */
+const rapportProgrammation = async (req, res) => {
+  try {
+    if (!(await hasGlobalReadAccess(req.user, 'STAGE'))) {
+      return error(res, 'Accès refusé : rapport réservé à l\'administrateur et aux agents RH', 403);
+    }
+    const anneeCourante = new Date().getFullYear();
+    const annee = req.query.annee ? Number(req.query.annee) : anneeCourante;
+    if (!Number.isInteger(annee) || annee < 2020 || annee > anneeCourante + 1) {
+      return error(res, 'Année invalide', 400);
+    }
+    const format = req.query.format === 'pdf' ? 'pdf' : 'xlsx';
+    const service = require('../services/rapportProgrammation.service');
+    const rapport = await service.calculerRapport(annee);
+    const nom = `programmation_stagiaires_${annee}.${format}`;
+    let fichier;
+    try {
+      fichier = format === 'pdf' ? await service.genererPdf(rapport) : await service.genererExcel(rapport);
+    } catch (e) {
+      console.error('[Rapport programmation]', e);
+      return error(res, format === 'pdf'
+        ? 'Le PDF n\'a pas pu être généré (Chrome indisponible sur le serveur ?). Le rapport Excel reste disponible.'
+        : 'Le fichier Excel n\'a pas pu être généré', 500);
+    }
+    res.setHeader('Content-Type', format === 'pdf'
+      ? 'application/pdf'
+      : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${nom}"`);
+    return res.send(fichier);
+  } catch (err) {
+    return error(res, err.message, 500);
+  }
+};
+
 module.exports = {
+  rapportProgrammation,
   supprimerRapport,
   // Permissions "lecture globale" (exportées pour les tests unitaires)
   hasGlobalReadAccess,

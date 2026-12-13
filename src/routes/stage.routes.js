@@ -549,6 +549,18 @@ router.get(
 );
 
 /**
+ * @route   GET /api/stages/rapport-programmation?annee=AAAA&format=xlsx|pdf
+ * @desc    Rapport de programmation des stagiaires (par mois, direction et genre)
+ * @access  ADMIN et rôles à lecture globale sur STAGE (agents RH) — vérifié dans le contrôleur
+ */
+router.get(
+  '/rapport-programmation',
+  authenticate,
+  authorizeModule('STAGE'),
+  stageController.rapportProgrammation
+);
+
+/**
  * @route   GET /api/stages
  * @desc    Obtenir tous les stages
  * @access  Private (ADMIN ou permission STAGE)

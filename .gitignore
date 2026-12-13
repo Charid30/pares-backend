@@ -14,6 +14,9 @@ npm-debug.log*
 # Fichiers uploadés par les candidats
 uploads/
 
+# Chrome de Puppeteer (telecharge par npm install, voir .puppeteerrc.cjs)
+.cache/
+
 # Runtime
 pids/
 *.pid
