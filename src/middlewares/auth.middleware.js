@@ -55,6 +55,13 @@ const extractToken = (req) => {
  * Middleware d'authentification JWT
  * Vérifie la présence et la validité du token (cookie ou Bearer header)
  */
+// Routes ouvertes à un utilisateur qui doit encore changer son mot de passe (voir authenticate)
+const ROUTES_AVANT_CHANGEMENT_MOT_DE_PASSE = [
+  /\/auth\/profile$/,
+  /\/auth\/logout$/,
+  /\/admin\/settings\/change-password$/,
+];
+
 const authenticate = async (req, res, next) => {
   try {
     const token = extractToken(req);
@@ -76,9 +83,19 @@ const authenticate = async (req, res, next) => {
     }
 
     // Un compte supprimé perd sa session aussitôt, sans attendre l'expiration du token
-    const compte = await User.findByPk(decoded.id, { attributes: ['del'] });
+    const compte = await User.findByPk(decoded.id, { attributes: ['del', 'doitChangerMotDePasse'] });
     if (!compte || compte.del) {
       return error(res, 'Token invalide ou expiré', 401);
+    }
+
+    // Mot de passe donné par l'administrateur : seules la lecture du profil, le changement de mot de passe et la
+    // déconnexion restent ouverts tant que l'utilisateur ne l'a pas changé
+    if (compte.doitChangerMotDePasse && !ROUTES_AVANT_CHANGEMENT_MOT_DE_PASSE.some((r) => r.test((req.originalUrl || '').split('?')[0]))) {
+      return res.status(403).json({
+        success: false,
+        code: 'MOT_DE_PASSE_A_CHANGER',
+        message: 'Vous devez changer le mot de passe reçu de l\'administrateur avant de continuer',
+      });
     }
 
     // Session ouverte pendant un intérim : coupée dès qu'il se termine ou est arrêté (droits du titulaire retirés,

@@ -233,7 +233,9 @@ const creerCompteTitulaire = async ({ nom, prenom, email, titre, username, motDe
   const ancienCompte = profil.user_idusers;
   await sequelize.transaction(async (transaction) => {
     await supprimerCompteTitulaire(profil, transaction);
-    const user = await User.create({ username, password: motDePasse, role_idrole: role.idrole }, { transaction });
+    const user = await User.create({
+      username, password: motDePasse, role_idrole: role.idrole, doitChangerMotDePasse: true,
+    }, { transaction });
     await profil.update({
       user_idusers: user.idusers, nom: nom.trim(), prenom: prenom.trim(), email: email.trim(), titre: titre?.trim() || null,
       nommePar: auteur, nommeLe: new Date(), signature_path: null, signatureDeposeeLe: null,

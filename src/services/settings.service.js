@@ -99,7 +99,12 @@ const changePassword = async (userId, currentPassword, newPassword) => {
   const valid = await user.comparePassword(currentPassword);
   if (!valid) throw new Error('Mot de passe actuel incorrect');
 
+  if (await user.comparePassword(newPassword)) {
+    throw new Error('Le nouveau mot de passe doit être différent de l\'actuel');
+  }
+
   user.password = newPassword; // hashé par le hook beforeUpdate
+  user.doitChangerMotDePasse = false; // mot de passe choisi par l'utilisateur lui-même
   await user.save();
   return true;
 };

@@ -549,7 +549,7 @@ router.get(
 );
 
 /**
- * @route   GET /api/stages/rapport-programmation?annee=AAAA&format=xlsx|pdf
+ * @route   GET /api/stages/rapport-programmation?annee=AAAA&periode=ANNEE|S1-S2|T1-T4|M1-M12&format=xlsx|pdf
  * @desc    Rapport de programmation des stagiaires (par mois, direction et genre)
  * @access  ADMIN et rôles à lecture globale sur STAGE (agents RH) — vérifié dans le contrôleur
  */

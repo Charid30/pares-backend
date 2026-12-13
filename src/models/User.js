@@ -26,6 +26,13 @@ module.exports = (sequelize) => {
       type: DataTypes.TINYINT,
       defaultValue: 0,
     },
+    // Mot de passe donné par l'administrateur (création du compte, réinitialisation) : l'utilisateur doit
+    // le changer à sa prochaine connexion avant toute autre action (auth.middleware)
+    doitChangerMotDePasse: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+    },
     lastUsernameChange: {
       type: DataTypes.DATE,
       allowNull: true,

@@ -1356,7 +1356,7 @@ const evaluerDemandeModification = async (req, res) => {
 
 /**
  * Rapport de programmation des stagiaires (modèle de la DRH), en Excel ou en PDF.
- * GET /api/stages/rapport-programmation?annee=2027&format=xlsx|pdf
+ * GET /api/stages/rapport-programmation?annee=2027&periode=ANNEE|S1|T2|M3…&format=xlsx|pdf
  * Admin et rôles à lecture globale sur STAGE (agents RH) : toutes les directions.
  */
 const rapportProgrammation = async (req, res) => {
@@ -1371,8 +1371,10 @@ const rapportProgrammation = async (req, res) => {
     }
     const format = req.query.format === 'pdf' ? 'pdf' : 'xlsx';
     const service = require('../services/rapportProgrammation.service');
-    const rapport = await service.calculerRapport(annee);
-    const nom = `programmation_stagiaires_${annee}.${format}`;
+    const periode = service.lirePeriode(annee, req.query.periode);
+    if (!periode) return error(res, 'Période invalide', 400);
+    const rapport = await service.calculerRapport(annee, periode.code);
+    const nom = `programmation_stagiaires_${annee}${periode.entiere ? '' : `_${periode.code}`}.${format}`;
     let fichier;
     try {
       fichier = format === 'pdf' ? await service.genererPdf(rapport) : await service.genererExcel(rapport);

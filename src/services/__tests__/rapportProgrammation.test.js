@@ -76,12 +76,13 @@ test('le classeur Excel reprend le modèle (un tableau par mois, récapitulatif,
   const buffer = await service.genererExcel(await service.calculerRapport(2027));
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buffer);
-  expect(wb.worksheets.map((w) => w.name)).toEqual(['Programmation 2027', 'Liste des stagiaires']);
+  expect(wb.worksheets.map((w) => w.name)).toEqual(['Programmation 2027', 'Diagrammes', 'Liste des stagiaires']);
+  expect(wb.worksheets[1].getImages()).toHaveLength(3);
   const textes = [];
   wb.worksheets[0].eachRow((row) => row.eachCell((c) => textes.push(c.value)));
   expect(textes).toEqual(expect.arrayContaining(['JANVIER', 'FÉVRIER', 'RÉCAPITULATIF MENSUEL', 'Non renseigné']));
   expect(textes.some((v) => v && v.formula && v.formula.startsWith('SUM('))).toBe(true);
-  expect(wb.worksheets[1].rowCount).toBe(8); // en-tête + 7 lignes
+  expect(wb.worksheets[2].rowCount).toBe(8); // en-tête + 7 lignes
 });
 
 test('le PDF est imprimé à partir du HTML, textes échappés', async () => {
@@ -92,6 +93,35 @@ test('le PDF est imprimé à partir du HTML, textes échappés', async () => {
   const html = imprimer.mock.calls.at(-1)[0];
   expect(html).toContain('&lt;b&gt;D&lt;/b&gt;');
   expect(html).not.toContain('<b>D</b>');
+});
+
+test('période : trimestre, semestre ou mois ; les autres mois sont exclus', async () => {
+  await jeuDeDonnees();
+  expect(service.lirePeriode(2027, 'T2')).toMatchObject({ debut: 3, fin: 5, libelle: '2e trimestre 2027' });
+  expect(service.lirePeriode(2027, 'S1')).toMatchObject({ debut: 0, fin: 5, libelle: '1er semestre 2027' });
+  expect(service.lirePeriode(2027, 'M2')).toMatchObject({ debut: 1, fin: 1, libelle: 'Février 2027' });
+  expect(service.lirePeriode(2027, 'T5')).toBeNull();
+
+  const fevrier = await service.calculerRapport(2027, 'M2');
+  expect(fevrier.libellesMois).toEqual(['Février']);
+  expect(fevrier.totalRecap).toEqual({ programmes: 2, annules: 0, suspendus: 1, enAttente: 0, total: 3 });
+
+  const t1 = await service.calculerRapport(2027, 'T1');
+  expect(t1.libellesMois).toEqual(['Janvier', 'Février', 'Mars']);
+  expect(t1.totalRecap.total).toBe(7);
+  const t2 = await service.calculerRapport(2027, 'T2');
+  expect(t2.totalRecap.total).toBe(0);
+  expect(t2.libellesMois).toEqual(['Avril', 'Mai', 'Juin']);
+});
+
+test('diagrammes : évolution (2 mois et plus), directions et genre en PNG ; pas d\'évolution sur un seul mois', async () => {
+  await jeuDeDonnees();
+  const png = (b) => Buffer.isBuffer(b) && b.subarray(1, 4).toString() === 'PNG';
+  const annee = await service.genererDiagrammes(await service.calculerRapport(2027));
+  expect(png(annee.evolution) && png(annee.directions) && png(annee.genre)).toBe(true);
+  const mois = await service.genererDiagrammes(await service.calculerRapport(2027, 'M1'));
+  expect(mois.evolution).toBeUndefined();
+  expect(png(mois.directions)).toBe(true);
 });
 
 describe('route GET /stages/rapport-programmation', () => {
@@ -116,6 +146,15 @@ describe('route GET /stages/rapport-programmation', () => {
     await rapportProgrammation({ user: { roles: ['APPROBATEUR'], roleIds: [] }, query: {} }, res);
     expect(res.status).toHaveBeenCalledWith(403);
     expect(res.send).not.toHaveBeenCalled();
+  });
+
+  test('un trimestre donne un fichier nommé par la période ; une période inconnue est refusée', async () => {
+    const res = reponse();
+    await rapportProgrammation({ user: { roles: ['ADMIN'], roleIds: [] }, query: { annee: '2027', periode: 't3', format: 'xlsx' } }, res);
+    expect(res.headers['Content-Disposition']).toContain('programmation_stagiaires_2027_T3.xlsx');
+    const refus = reponse();
+    await rapportProgrammation({ user: { roles: ['ADMIN'], roleIds: [] }, query: { periode: 'Q1' } }, refus);
+    expect(refus.status).toHaveBeenCalledWith(400);
   });
 
   test('année invalide refusée', async () => {

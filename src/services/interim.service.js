@@ -391,7 +391,9 @@ const creerCompteDedie = async (compte, titulaire, auteur, transaction) => {
     actif: false, compteInterim: true,
     createdBy: auteur, createdDate: new Date(),
   }, { transaction });
-  const user = await User.create({ username: username.trim(), password, role_idrole: roleIds[0] }, { transaction });
+  const user = await User.create({
+    username: username.trim(), password, role_idrole: roleIds[0], doitChangerMotDePasse: true,
+  }, { transaction });
   await UserAgent.create({ users_idusers: user.idusers, agents_idagents: agent.idagents }, { transaction });
   return agent;
 };

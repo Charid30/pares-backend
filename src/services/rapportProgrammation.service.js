@@ -50,11 +50,29 @@ const fmtDate = (d) => {
 };
 
 /**
- * Calcule le rapport d'une année civile.
+ * Période du rapport dans l'année : 'ANNEE', 'S1'-'S2' (semestres), 'T1'-'T4' (trimestres), 'M1'-'M12' (mois).
+ * @returns {{ code, debut, fin, libelle, entiere }} mois de début et de fin (0-11), libellé lisible
+ */
+const PERIODE_VALIDE = /^(ANNEE|S[12]|T[1-4]|M([1-9]|1[0-2]))$/;
+const lirePeriode = (annee, code = 'ANNEE') => {
+  const c = String(code || 'ANNEE').toUpperCase();
+  if (!PERIODE_VALIDE.test(c)) return null;
+  const n = Number(c.slice(1));
+  if (c === 'ANNEE') return { code: c, debut: 0, fin: 11, libelle: `Année ${annee}`, entiere: true };
+  if (c[0] === 'S') return { code: c, debut: (n - 1) * 6, fin: n * 6 - 1, libelle: `${n === 1 ? '1er' : '2e'} semestre ${annee}` };
+  if (c[0] === 'T') return { code: c, debut: (n - 1) * 3, fin: n * 3 - 1, libelle: `${n === 1 ? '1er' : `${n}e`} trimestre ${annee}` };
+  return { code: c, debut: n - 1, fin: n - 1, libelle: `${MOIS[n - 1]} ${annee}` };
+};
+
+/**
+ * Calcule le rapport d'une période (année entière par défaut).
  * @param {number} annee
+ * @param {string} [codePeriode] voir lirePeriode
  * @returns {Promise<object>} données prêtes pour l'Excel et le PDF
  */
-const calculerRapport = async (annee) => {
+const calculerRapport = async (annee, codePeriode = 'ANNEE') => {
+  const periode = lirePeriode(annee, codePeriode);
+  if (!periode) throw new Error('Période invalide');
   const stages = await Stage.findAll({
     where: {
       del: 0,
@@ -73,7 +91,7 @@ const calculerRapport = async (annee) => {
   for (const s of stages) {
     const cat = categorie(s.statusStage);
     const am = anneeMois(dateDeReference(s));
-    if (!cat || !am || am.annee !== annee) continue;
+    if (!cat || !am || am.annee !== annee || am.mois < periode.debut || am.mois > periode.fin) continue;
     lignes.push({
       categorie: cat,
       mois: am.mois,
@@ -93,13 +111,16 @@ const calculerRapport = async (annee) => {
     .sort((a, b) => (a === SANS_DIRECTION) - (b === SANS_DIRECTION) || a.localeCompare(b, 'fr'));
   const avecNonRenseigne = programmes.some((l) => !l.genre);
 
-  // Mois affichés : de janvier au dernier mois qui a des données (au moins jusqu'au mois en cours
-  // pour l'année en cours)
+  // Mois affichés : tous ceux de la période ; pour l'année entière, de janvier au dernier mois qui a des
+  // données (au moins jusqu'au mois en cours pour l'année en cours)
   const maintenant = new Date();
-  let dernierMois = lignes.reduce((m, l) => Math.max(m, l.mois), -1);
-  if (annee === maintenant.getFullYear()) dernierMois = Math.max(dernierMois, maintenant.getMonth());
-  if (annee < maintenant.getFullYear()) dernierMois = Math.max(dernierMois, 11);
-  const moisAffiches = Array.from({ length: dernierMois + 1 }, (_, i) => i);
+  let dernierMois = periode.fin;
+  if (periode.entiere) {
+    dernierMois = lignes.reduce((m, l) => Math.max(m, l.mois), -1);
+    if (annee === maintenant.getFullYear()) dernierMois = Math.max(dernierMois, maintenant.getMonth());
+    if (annee < maintenant.getFullYear()) dernierMois = 11;
+  }
+  const moisAffiches = Array.from({ length: Math.max(dernierMois - periode.debut + 1, 0) }, (_, i) => periode.debut + i);
 
   const compter = (liste) => ({
     hommes: liste.filter((l) => l.genre === 'HOMME').length,
@@ -146,10 +167,105 @@ const calculerRapport = async (annee) => {
     || a.nom.localeCompare(b.nom, 'fr'));
 
   return {
-    annee, moisAffiches, libellesMois: moisAffiches.map((m) => MOIS[m]), directions, avecNonRenseigne,
+    annee, periode, moisAffiches, libellesMois: moisAffiches.map((m) => MOIS[m]), directions, avecNonRenseigne,
     parMois, recap, totalRecap, matrice, totalMatrice, cumul, totalCumul: compter(programmes), detail,
     genereLe: maintenant,
   };
+};
+
+// ============================================================ DIAGRAMMES
+// Images PNG (Chart.js côté serveur, comme les autres rapports de PARES), insérées dans l'Excel et le PDF.
+// Une erreur de dessin ne bloque jamais le rapport : il sort alors sans diagrammes.
+const LARGEUR_DIAGRAMME = 1100;
+const DIAGRAMMES = [
+  { cle: 'evolution', titre: 'Évolution mensuelle', hauteur: 460 },
+  { cle: 'directions', titre: 'Stagiaires programmés par direction', hauteur: 460 },
+  { cle: 'genre', titre: 'Répartition des programmés par genre', hauteur: 420 },
+];
+const COULEURS = { programmes: '#2E74B5', enAttente: '#f59e0b', annules: '#94a3b8', suspendus: '#ea580c',
+  hommes: '#2E74B5', femmes: '#c0392b', nonRenseigne: '#94a3b8' };
+
+let canvasParHauteur = null;
+const dessiner = async (hauteur, configuration) => {
+  if (!canvasParHauteur) canvasParHauteur = new Map();
+  if (!canvasParHauteur.has(hauteur)) {
+    const { ChartJSNodeCanvas } = require('chartjs-node-canvas');
+    canvasParHauteur.set(hauteur, new ChartJSNodeCanvas({ width: LARGEUR_DIAGRAMME, height: hauteur, backgroundColour: 'white' }));
+  }
+  return canvasParHauteur.get(hauteur).renderToBuffer(configuration);
+};
+const policeTitre = { size: 20, weight: 'bold', family: 'Times New Roman' };
+const policeTexte = { size: 15, family: 'Times New Roman' };
+
+const genererDiagrammes = async (rapport) => {
+  const resultat = {};
+  try {
+    // Évolution : seulement si la période couvre au moins deux mois
+    if (rapport.recap.length >= 2) {
+      const serie = (cle, libelle, type = 'bar') => ({
+        type, label: libelle, data: rapport.recap.map((m) => m[cle]),
+        backgroundColor: COULEURS[cle], borderColor: COULEURS[cle],
+        ...(type === 'line' ? { borderWidth: 3, pointRadius: 5, cubicInterpolationMode: 'monotone', fill: false, order: 0 } : { borderRadius: 4, order: 1 }),
+      });
+      resultat.evolution = await dessiner(460, {
+        type: 'bar',
+        data: {
+          labels: rapport.recap.map((m) => m.libelle),
+          datasets: [
+            serie('programmes', 'Programmés'),
+            serie('enAttente', 'En attente de programmation'),
+            ...(rapport.totalRecap.annules ? [serie('annules', 'Annulés')] : []),
+            ...(rapport.totalRecap.suspendus ? [serie('suspendus', 'Suspensions')] : []),
+            { ...serie('total', 'Total', 'line'), backgroundColor: '#0f172a', borderColor: '#0f172a' },
+          ],
+        },
+        options: {
+          plugins: { legend: { position: 'bottom', labels: { font: policeTexte } }, title: { display: true, text: 'Évolution mensuelle', font: policeTitre } },
+          scales: { x: { ticks: { font: policeTexte } }, y: { beginAtZero: true, ticks: { precision: 0, font: policeTexte } } },
+        },
+      });
+    }
+    if (rapport.cumul.length) {
+      const tries = [...rapport.cumul].sort((a, b) => b.total - a.total);
+      const pile = (cle, libelle) => ({ label: libelle, data: tries.map((l) => l[cle]), backgroundColor: COULEURS[cle] });
+      resultat.directions = await dessiner(460, {
+        type: 'bar',
+        data: {
+          labels: tries.map((l) => l.direction),
+          datasets: [pile('hommes', 'Hommes'), pile('femmes', 'Femmes'),
+            ...(rapport.avecNonRenseigne ? [pile('nonRenseigne', 'Non renseigné')] : [])],
+        },
+        options: {
+          plugins: { legend: { position: 'bottom', labels: { font: policeTexte } }, title: { display: true, text: 'Stagiaires programmés par direction', font: policeTitre } },
+          scales: { x: { stacked: true, ticks: { font: policeTexte } }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0, font: policeTexte } } },
+        },
+      });
+      const t = rapport.totalCumul;
+      const parts = [['Hommes', t.hommes, COULEURS.hommes], ['Femmes', t.femmes, COULEURS.femmes],
+        ['Non renseigné', t.nonRenseigne, COULEURS.nonRenseigne]].filter(([, v]) => v > 0);
+      resultat.genre = await dessiner(420, {
+        type: 'doughnut',
+        data: {
+          labels: parts.map(([l, v]) => `${l} : ${v} (${Math.round((v / t.total) * 100)} %)`),
+          datasets: [{ data: parts.map(([, v]) => v), backgroundColor: parts.map(([, , c]) => c), borderColor: '#fff', borderWidth: 3 }],
+        },
+        options: {
+          cutout: '55%',
+          plugins: { legend: { position: 'right', labels: { font: policeTexte } }, title: { display: true, text: 'Répartition par genre', font: policeTitre } },
+        },
+      });
+    }
+  } catch (e) {
+    console.error('[Rapport programmation] diagrammes non générés :', e.message);
+  }
+  return resultat;
+};
+
+const htmlDiagrammes = (diagrammes) => {
+  const images = DIAGRAMMES.filter((d) => diagrammes[d.cle]);
+  if (!images.length) return '';
+  return `<h2>Diagrammes</h2>${images.map((d) => `<div class="diagramme"><img alt="${echapper(d.titre)}"
+    src="data:image/png;base64,${diagrammes[d.cle].toString('base64')}"></div>`).join('')}`;
 };
 
 // ============================================================ EXCEL
@@ -217,14 +333,14 @@ const genererExcel = async (rapport) => {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'PARES – SONABHY';
   wb.created = new Date();
-  const ws = wb.addWorksheet(`Programmation ${rapport.annee}`, { views: [{ showGridLines: false }] });
+  const ws = wb.addWorksheet(`Programmation ${rapport.periode.entiere ? '' : `${rapport.periode.code} `}${rapport.annee}`, { views: [{ showGridLines: false }] });
   ws.getColumn(1).width = 3;
   ws.getColumn(2).width = 26;
   for (let c = 3; c <= 16; c++) ws.getColumn(c).width = 16;
 
   ws.mergeCells(1, 2, 1, 8);
   const t = ws.getCell(1, 2);
-  t.value = `PROGRAMMATION DES STAGIAIRES – ANNÉE ${rapport.annee}`;
+  t.value = `PROGRAMMATION DES STAGIAIRES – ${rapport.periode.libelle.toUpperCase()}`;
   t.font = { name: POLICE, size: 14, bold: true };
   ws.mergeCells(2, 2, 2, 8);
   const st = ws.getCell(2, 2);
@@ -242,7 +358,7 @@ const genererExcel = async (rapport) => {
     }) + 2;
   }
   if (!rapport.parMois.length) {
-    ws.getCell(r, 2).value = `Aucun stagiaire programmé en ${rapport.annee}.`;
+    ws.getCell(r, 2).value = `Aucun stagiaire programmé sur la période (${rapport.periode.libelle}).`;
     ws.getCell(r, 2).font = { name: POLICE, size: 12, italic: true };
     r += 3;
   }
@@ -279,13 +395,29 @@ const genererExcel = async (rapport) => {
     colonneTotal: true,
   }) + 2;
 
-  // 5. Cumul de l'année
+  // 5. Cumul de la période
   ecrireTableau(ws, r, {
-    titre: `CUMUL ${rapport.annee} PAR DIRECTION`,
+    titre: `CUMUL PAR DIRECTION – ${rapport.periode.libelle.toUpperCase()}`,
     entetes: entetesGenre(rapport, 'Total'),
     lignes: rapport.cumul.map((l) => valeursGenre(rapport, l)),
     colonneTotal: true,
   });
+
+  // Feuille des diagrammes (images) : évolution, directions, genre
+  const diagrammes = await genererDiagrammes(rapport);
+  const images = DIAGRAMMES.filter((d) => diagrammes[d.cle]);
+  if (images.length) {
+    const wg = wb.addWorksheet('Diagrammes', { views: [{ showGridLines: false }] });
+    let ligne = 1;
+    for (const d of images) {
+      const titre = wg.getCell(ligne, 2);
+      titre.value = d.titre;
+      titre.font = { name: POLICE, size: 13, bold: true };
+      const id = wb.addImage({ buffer: diagrammes[d.cle], extension: 'png' });
+      wg.addImage(id, { tl: { col: 1, row: ligne }, ext: { width: LARGEUR_DIAGRAMME / 1.5, height: d.hauteur / 1.5 } });
+      ligne += Math.ceil(d.hauteur / 1.5 / 20) + 3;
+    }
+  }
 
   // Feuille de détail : la liste qui justifie chaque chiffre
   const wd = wb.addWorksheet('Liste des stagiaires', { views: [{ state: 'frozen', ySplit: 1 }] });
@@ -326,7 +458,7 @@ const tableauHtml = ({ titre, entetes, lignes, total }) => `
     ${total ? `<tfoot><tr>${total.map((v, i) => `<td class="${i === 0 ? 'lib' : ''}${i === total.length - 1 ? ' tot' : ''}">${echapper(v)}</td>`).join('')}</tr></tfoot>` : ''}
   </table>`;
 
-const genererHtml = (rapport) => {
+const genererHtml = (rapport, diagrammes = {}) => {
   const totalGenre = valeursGenre(rapport, { direction: 'TOTAL', ...rapport.totalCumul });
   const mois = rapport.parMois.map((m) => tableauHtml({
     titre: m.libelle.toUpperCase(),
@@ -356,8 +488,10 @@ const genererHtml = (rapport) => {
     .chiffre b { display: block; font-size: 16pt; }
     .vide { font-style: italic; color: #555; }
     .petit th, .petit td { font-size: 8pt; padding: 1mm; }
+    .diagramme { break-inside: avoid; margin-bottom: 4mm; text-align: center; }
+    .diagramme img { width: 100%; max-height: 95mm; object-fit: contain; }
   </style></head><body>
-    <h1>PROGRAMMATION DES STAGIAIRES – ANNÉE ${rapport.annee}</h1>
+    <h1>PROGRAMMATION DES STAGIAIRES – ${echapper(rapport.periode.libelle.toUpperCase())}</h1>
     <div class="sous">Demandes de stage (hors renouvellements) – généré le ${fmtDate(rapport.genereLe)}</div>
 
     <div class="chiffres">
@@ -368,6 +502,8 @@ const genererHtml = (rapport) => {
       <div class="chiffre"><b>${tr.programmes + tr.enAttente}</b>Nombre total de stages</div>
     </div>
 
+    ${htmlDiagrammes(diagrammes)}
+
     <h2>Récapitulatif mensuel</h2>
     ${tableauHtml({
       entetes: ['Mois', 'Programmés', 'Annulés', 'Suspensions', 'En attente de programmation', 'Total'],
@@ -375,12 +511,12 @@ const genererHtml = (rapport) => {
       total: ['TOTAL', tr.programmes, tr.annules, tr.suspendus, tr.enAttente, tr.total],
     })}
 
-    <h2>Cumul ${rapport.annee} par direction</h2>
+    <h2>Cumul par direction</h2>
     ${rapport.cumul.length ? tableauHtml({
       entetes: entetesGenre(rapport, 'Total'),
       lignes: rapport.cumul.map((l) => valeursGenre(rapport, l)),
       total: totalGenre,
-    }) : `<p class="vide">Aucun stagiaire programmé en ${rapport.annee}.</p>`}
+    }) : `<p class="vide">Aucun stagiaire programmé sur la période.</p>`}
 
     ${rapport.matrice.length ? `<h2>Programmés par direction et par mois</h2>
     <div class="petit">${tableauHtml({
@@ -393,8 +529,8 @@ const genererHtml = (rapport) => {
   </body></html>`;
 };
 
-const genererPdf = async (rapport) => imprimer(genererHtml(rapport), {
-  pied: `PARES – SONABHY · Programmation des stagiaires ${rapport.annee}`,
+const genererPdf = async (rapport) => imprimer(genererHtml(rapport, await genererDiagrammes(rapport)), {
+  pied: `PARES – SONABHY · Programmation des stagiaires · ${rapport.periode.libelle}`,
 });
 
-module.exports = { calculerRapport, genererExcel, genererPdf, genererHtml, MOIS };
+module.exports = { calculerRapport, genererExcel, genererPdf, genererHtml, genererDiagrammes, lirePeriode, MOIS };

@@ -178,6 +178,12 @@ pares-frontend/src/features/dashboard/
     `<app-toast-container>` (glisse depuis la droite, repart vers la droite). Les méthodes `showToast(...)` existantes
     y délèguent. Pas de bandeau de succès dans les pages ; les erreurs de **chargement** d'une page et les messages
     des pages de connexion / inscription restent dans la page.
+- **Mot de passe provisoire** (2026-12-13) : tout compte dont l'admin a fixé le mot de passe (création d'agent, compte d'intérim,
+  compte DRH, « Changer le mot de passe » d'un agent) a `users.doitChangerMotDePasse = 1` (`migration_prod_user_doit_changer_mot_de_passe.sql`,
+  comptes existants à 0). Tant qu'il n'est pas changé, `auth.middleware` refuse tout sauf `/auth/profile`, `/auth/logout` et
+  `/admin/settings/change-password` (403 `MOT_DE_PASSE_A_CHANGER`) ; écran : `espaceGuard` et l'intercepteur d'erreurs envoient vers
+  `/changer-mot-de-passe` (`features/auth/changer-mot-de-passe`). Le changement (mot de passe différent de l'actuel) ou le lien
+  « mot de passe oublié » lève l'obligation. Test : `middlewares/__tests__/motDePasseInitial.test.js`.
 - **Mot de passe de l'agent** (2026-12-07) : « Changer mon mot de passe » dans le menu utilisateur du header agent et
   la barre latérale mobile (fenêtre dans `agent-layout`) → `PUT /admin/settings/change-password` (ouverte à tout
   utilisateur connecté, mot de passe actuel vérifié, 8 caractères minimum) ; réussite inscrite au journal d'audit
@@ -286,13 +292,15 @@ pares-frontend/src/features/dashboard/
   convention est remplacée ou si les dates changent ; jamais réutilisé. Les conventions d'avant la migration restent sans numéro.
 - Compteurs / statistiques / tableaux de bord : les **demandes** ne comptent que les stages racines
   (`stage_parent_idstage: null`) ; « en cours » compte tous les stagiaires réellement en stage (renouvellements inclus).
-- **Rapport de programmation** (2026-12-13, modèle de la DRH `stage.xlsx`) : `GET /stages/rapport-programmation?annee=&format=xlsx|pdf`
+- **Rapport de programmation** (2026-12-13, modèle de la DRH `stage.xlsx`) : `GET /stages/rapport-programmation?annee=&periode=&format=xlsx|pdf`
+  (période : `ANNEE`, semestre `S1`-`S2`, trimestre `T1`-`T4` ou mois `M1`-`M12` ; `lirePeriode`)
   (`rapportProgrammation.service.js`), **admin et rôles à lecture globale sur STAGE** (agents RH) ; écrans : menu « Exporter » de Stages
   (admin) et bouton « Rapport » de « Stage (Vue globale) » (`shared/components/rapport-programmation`). Demandes seules (pas les
   renouvellements). Programmé = convention jointe (accepté, en cours, expiré, rapport soumis, terminé), compté au **mois du début** ;
   suspendus et annulés à part ; en attente de programmation = `PROGRAMMATION_EN_COURS`, au mois de la date proposée. Par mois ×
   direction × genre (colonne « Non renseigné » si un genre manque), récapitulatif mensuel, matrice direction × mois, cumul, feuille
-  « Liste des stagiaires ». **PDF par Puppeteer** comme MICA (`impressionPdf.service.js`, Chrome sans JavaScript ni réseau) :
+  « Liste des stagiaires », **diagrammes** (évolution mensuelle si 2 mois ou plus, programmés par direction et genre, répartition
+  par genre ; PNG Chart.js, feuille « Diagrammes » de l'Excel et section du PDF ; une erreur de dessin n'empêche pas le rapport). **PDF par Puppeteer** comme MICA (`impressionPdf.service.js`, Chrome sans JavaScript ni réseau) :
   Chrome est téléchargé par `npm install` (`postinstall`, `allowScripts`) dans `.cache/puppeteer` du projet (`.puppeteerrc.cjs`)
   — le serveur doit joindre Internet au déploiement ; sans Chrome, seul le PDF échoue (message), l'Excel reste disponible.
   Test : `rapportProgrammation.test.js`.

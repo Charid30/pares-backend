@@ -438,6 +438,7 @@ const login = async (identifier, password, rememberMe = false, ip = null) => {
       globalActionPermissions,
       directions: getAgentDirections(agent),
       drh: etatDrh,
+      doitChangerMotDePasse: !!user.doitChangerMotDePasse,
     },
     candidat: user.candidat,
     agent: agent,
@@ -662,6 +663,7 @@ const resetPassword = async (token, newPassword) => {
 
   // Mettre à jour le mot de passe (le hook beforeUpdate hash automatiquement)
   user.password = newPassword;
+  user.doitChangerMotDePasse = false; // choisi par l'utilisateur lui-même (lien reçu par e-mail)
   await user.save();
 
   // Invalider le token

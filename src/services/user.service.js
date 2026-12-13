@@ -297,6 +297,7 @@ const createAgent = async (data, createdBy) => {
       username,
       password, // Sera hashé par le hook beforeCreate
       role_idrole: rolesInput.principal,
+      doitChangerMotDePasse: true, // mot de passe choisi par l'admin : à changer à la 1re connexion
     }, { transaction });
 
     // Enregistrer les rôles ADDITIONNELS dans users_roles
@@ -570,7 +571,8 @@ const changeAgentPassword = async (agentId, newPassword) => {
   }
 
   const user = agent.users[0];
-  await user.update({ password: newPassword });
+  // Mot de passe fixé par l'admin : l'agent devra le changer à sa prochaine connexion
+  await user.update({ password: newPassword, doitChangerMotDePasse: true });
 
   return { message: 'Mot de passe modifié avec succès' };
 };

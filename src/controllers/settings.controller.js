@@ -63,7 +63,7 @@ const changePassword = async (req, res, next) => {
     });
     return success(res, null, 'Mot de passe modifié avec succès');
   } catch (err) {
-    if (err.message === 'Mot de passe actuel incorrect') {
+    if (err.message === 'Mot de passe actuel incorrect' || err.message.startsWith('Le nouveau mot de passe doit être différent')) {
       return error(res, err.message, 400);
     }
     next(err);
