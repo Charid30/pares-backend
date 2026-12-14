@@ -1,5 +1,5 @@
 // src/services/rapportProgrammation.service.js
-// Rapport de programmation des stagiaires (modèle de la DRH : stage.xlsx), en Excel et en PDF.
+// Rapport d'activité des stagiaires (ex-« rapport de programmation », modèle de la DRH : stage.xlsx), en Excel et en PDF.
 //
 // Règles (validées le 2026-12-13) :
 //  - Demandes de stage seules (stages racines) : un renouvellement ne compte pas une 2e fois.
@@ -331,16 +331,16 @@ const valeursGenre = (rapport, l) => [l.direction, l.hommes, l.femmes,
 
 const genererExcel = async (rapport) => {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'PARES – SONABHY';
+  wb.creator = 'PORTAIL-SONABHY';
   wb.created = new Date();
-  const ws = wb.addWorksheet(`Programmation ${rapport.periode.entiere ? '' : `${rapport.periode.code} `}${rapport.annee}`, { views: [{ showGridLines: false }] });
+  const ws = wb.addWorksheet(`Rapport d'activité ${rapport.periode.entiere ? '' : `${rapport.periode.code} `}${rapport.annee}`, { views: [{ showGridLines: false }] });
   ws.getColumn(1).width = 3;
   ws.getColumn(2).width = 26;
   for (let c = 3; c <= 16; c++) ws.getColumn(c).width = 16;
 
   ws.mergeCells(1, 2, 1, 8);
   const t = ws.getCell(1, 2);
-  t.value = `PROGRAMMATION DES STAGIAIRES – ${rapport.periode.libelle.toUpperCase()}`;
+  t.value = `RAPPORT D'ACTIVITÉ DES STAGIAIRES – ${rapport.periode.libelle.toUpperCase()}`;
   t.font = { name: POLICE, size: 14, bold: true };
   ws.mergeCells(2, 2, 2, 8);
   const st = ws.getCell(2, 2);
@@ -491,7 +491,7 @@ const genererHtml = (rapport, diagrammes = {}) => {
     .diagramme { break-inside: avoid; margin-bottom: 4mm; text-align: center; }
     .diagramme img { width: 100%; max-height: 95mm; object-fit: contain; }
   </style></head><body>
-    <h1>PROGRAMMATION DES STAGIAIRES – ${echapper(rapport.periode.libelle.toUpperCase())}</h1>
+    <h1>RAPPORT D'ACTIVITÉ DES STAGIAIRES – ${echapper(rapport.periode.libelle.toUpperCase())}</h1>
     <div class="sous">Demandes de stage (hors renouvellements) – généré le ${fmtDate(rapport.genereLe)}</div>
 
     <div class="chiffres">
@@ -530,7 +530,7 @@ const genererHtml = (rapport, diagrammes = {}) => {
 };
 
 const genererPdf = async (rapport) => imprimer(genererHtml(rapport, await genererDiagrammes(rapport)), {
-  pied: `PARES – SONABHY · Programmation des stagiaires · ${rapport.periode.libelle}`,
+  pied: `PORTAIL-SONABHY · Rapport d'activité des stagiaires · ${rapport.periode.libelle}`,
 });
 
 module.exports = { calculerRapport, genererExcel, genererPdf, genererHtml, genererDiagrammes, lirePeriode, MOIS };

@@ -1356,7 +1356,7 @@ const rapportProgrammation = async (req, res) => {
     const periode = service.lirePeriode(annee, req.query.periode);
     if (!periode) return error(res, 'Période invalide', 400);
     const rapport = await service.calculerRapport(annee, periode.code);
-    const nom = `programmation_stagiaires_${annee}${periode.entiere ? '' : `_${periode.code}`}.${format}`;
+    const nom = `rapport_activite_stagiaires_${annee}${periode.entiere ? '' : `_${periode.code}`}.${format}`;
     let fichier;
     try {
       fichier = format === 'pdf' ? await service.genererPdf(rapport) : await service.genererExcel(rapport);

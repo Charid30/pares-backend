@@ -292,7 +292,7 @@ pares-frontend/src/features/dashboard/
   convention est remplacée ou si les dates changent ; jamais réutilisé. Les conventions d'avant la migration restent sans numéro.
 - Compteurs / statistiques / tableaux de bord : les **demandes** ne comptent que les stages racines
   (`stage_parent_idstage: null`) ; « en cours » compte tous les stagiaires réellement en stage (renouvellements inclus).
-- **Rapport de programmation** (libellé à l'écran : « Rapport d'activité » depuis le 2026-12-14) (2026-12-13, modèle de la DRH `stage.xlsx`) : `GET /stages/rapport-programmation?annee=&periode=&format=xlsx|pdf`
+- **Rapport de programmation** (« Rapport d'activité » à l'écran et dans le document depuis le 2026-12-14 : titre, pied « PORTAIL-SONABHY », fichier `rapport_activite_stagiaires_…`) (2026-12-13, modèle de la DRH `stage.xlsx`) : `GET /stages/rapport-programmation?annee=&periode=&format=xlsx|pdf`
   (période : `ANNEE`, semestre `S1`-`S2`, trimestre `T1`-`T4` ou mois `M1`-`M12` ; `lirePeriode`)
   (`rapportProgrammation.service.js`), **admin et rôles à lecture globale sur STAGE** (agents RH) ; écrans : menu « Exporter » de Stages
   (admin) et bouton « Rapport » de « Stage (Vue globale) » (`shared/components/rapport-programmation`). Demandes seules (pas les

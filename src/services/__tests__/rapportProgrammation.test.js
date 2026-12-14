@@ -76,7 +76,7 @@ test('le classeur Excel reprend le modèle (un tableau par mois, récapitulatif,
   const buffer = await service.genererExcel(await service.calculerRapport(2027));
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buffer);
-  expect(wb.worksheets.map((w) => w.name)).toEqual(['Programmation 2027', 'Diagrammes', 'Liste des stagiaires']);
+  expect(wb.worksheets.map((w) => w.name)).toEqual(["Rapport d'activité 2027", 'Diagrammes', 'Liste des stagiaires']);
   expect(wb.worksheets[1].getImages()).toHaveLength(3);
   const textes = [];
   wb.worksheets[0].eachRow((row) => row.eachCell((c) => textes.push(c.value)));
@@ -137,7 +137,7 @@ describe('route GET /stages/rapport-programmation', () => {
   test("l'admin reçoit le fichier Excel de l'année demandée", async () => {
     const res = reponse();
     await rapportProgrammation({ user: { roles: ['ADMIN'], roleIds: [] }, query: { annee: '2027' } }, res);
-    expect(res.headers['Content-Disposition']).toContain('programmation_stagiaires_2027.xlsx');
+    expect(res.headers['Content-Disposition']).toContain('rapport_activite_stagiaires_2027.xlsx');
     expect(Buffer.isBuffer(res.send.mock.calls[0][0])).toBe(true);
   });
 
@@ -151,7 +151,7 @@ describe('route GET /stages/rapport-programmation', () => {
   test('un trimestre donne un fichier nommé par la période ; une période inconnue est refusée', async () => {
     const res = reponse();
     await rapportProgrammation({ user: { roles: ['ADMIN'], roleIds: [] }, query: { annee: '2027', periode: 't3', format: 'xlsx' } }, res);
-    expect(res.headers['Content-Disposition']).toContain('programmation_stagiaires_2027_T3.xlsx');
+    expect(res.headers['Content-Disposition']).toContain('rapport_activite_stagiaires_2027_T3.xlsx');
     const refus = reponse();
     await rapportProgrammation({ user: { roles: ['ADMIN'], roleIds: [] }, query: { periode: 'Q1' } }, refus);
     expect(refus.status).toHaveBeenCalledWith(400);
