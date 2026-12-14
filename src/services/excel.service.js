@@ -3,7 +3,9 @@
 // pdf.service.js pour les exports qui ont besoin de mise en forme (police,
 // couleurs) et de graphiques, ce qu'un simple CSV ne permet pas.
 const ExcelJS = require('exceljs');
-const { genBarChart, genDonutChart, STATUT_COULEURS } = require('./pdf.service');
+const {
+  genBarChart, genDonutChart, genLineChart, libelleStatut, couleurStatut, COLONNES_STATUT,
+} = require('./pdf.service');
 
 const ROUGE  = 'FFDC2626';
 const NOIR   = 'FF0F172A';
@@ -12,12 +14,6 @@ const BLANC  = 'FFFFFFFF';
 
 const FONT_NOM = 'Times New Roman';
 
-const STATUT_COULEURS_HEX = {
-  EN_ATTENTE: '#f59e0b', EN_TRAITEMENT: '#3b82f6', ACCEPTE: '#16a34a',
-  VALIDEE: '#16a34a', ACTIVE: '#16a34a', REJETE: '#dc2626', REJETEE: '#dc2626',
-  ANNULE: '#6b7280', CLOTUREE: '#6b7280', TERMINEE: '#6b7280',
-  BROUILLON: '#94a3b8', SOUMISE: '#3b82f6', EN_COURS: '#8b5cf6',
-};
 
 /**
  * Génère un classeur Excel avec une feuille "Résumé" (cartes de stats +
@@ -30,6 +26,7 @@ async function genererRapportExcel({
   statsCards,
   parStatut,
   parDirection,
+  parMois = [],
   colonnes,
   lignes,
 }) {
@@ -92,7 +89,7 @@ async function genererRapportExcel({
     const donutBuf = await genDonutChart(
       parStatut.map((s) => s.label),
       parStatut.map((s) => s.count),
-      parStatut.map((s) => STATUT_COULEURS[s.key] || '#2563eb')
+      parStatut.map((s) => couleurStatut(s.key))
     );
     const imgId = workbook.addImage({ buffer: donutBuf, extension: 'png' });
     resume.addImage(imgId, {
@@ -122,6 +119,25 @@ async function genererRapportExcel({
       tl: { col: 0, row: rowCursor - 1 },
       ext: { width: 400, height: 210 },
     });
+    rowCursor += 12;
+  }
+
+  // Évolution mensuelle (courbe), comme dans le rapport PDF
+  if (parMois.length > 1) {
+    const header = resume.getCell(rowCursor, 1);
+    header.value = 'Évolution mensuelle';
+    header.font = { name: FONT_NOM, size: 12, bold: true, color: { argb: BLANC } };
+    resume.mergeCells(rowCursor, 1, rowCursor, 8);
+    header.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ROUGE } };
+    resume.getRow(rowCursor).height = 22;
+    rowCursor += 1;
+
+    const lineBuf = await genLineChart(parMois.map((m) => m.mois), parMois.map((m) => m.count));
+    const imgId = workbook.addImage({ buffer: lineBuf, extension: 'png' });
+    resume.addImage(imgId, {
+      tl: { col: 0, row: rowCursor - 1 },
+      ext: { width: 400, height: 210 },
+    });
   }
 
   // ═══════════════════════════════════════════════════════════
@@ -144,9 +160,13 @@ async function genererRapportExcel({
   });
   details.getRow(1).height = 20;
 
+  const isStatutCol = colonnes.findIndex((c) => COLONNES_STATUT.includes(c.key));
   lignes.forEach((row, i) => {
-    const excelRow = details.addRow(row);
-    const isStatutCol = colonnes.findIndex((c) => ['statut', 'status', 'statusOffre', 'statusAide', 'statusStage'].includes(c.key));
+    // Statut : libellé lisible dans la cellule, couleur de l'application
+    const codeStatut = isStatutCol >= 0 ? row[colonnes[isStatutCol].key] : null;
+    const excelRow = details.addRow(isStatutCol >= 0
+      ? { ...row, [colonnes[isStatutCol].key]: libelleStatut(codeStatut) }
+      : row);
     excelRow.eachCell((cell, colNumber) => {
       cell.font = { name: FONT_NOM, size: 10 };
       cell.alignment = { vertical: 'top', wrapText: true };
@@ -154,9 +174,7 @@ async function genererRapportExcel({
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
       }
       if (colNumber - 1 === isStatutCol) {
-        const val = String(cell.value ?? '');
-        const hex = STATUT_COULEURS_HEX[val];
-        if (hex) cell.font = { name: FONT_NOM, size: 10, bold: true, color: { argb: hexToArgb(hex) } };
+        if (codeStatut) cell.font = { name: FONT_NOM, size: 10, bold: true, color: { argb: hexToArgb(couleurStatut(codeStatut)) } };
       }
     });
   });

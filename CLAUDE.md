@@ -304,6 +304,10 @@ pares-frontend/src/features/dashboard/
   Chrome est téléchargé par `npm install` (`postinstall`, `allowScripts`) dans `.cache/puppeteer` du projet (`.puppeteerrc.cjs`)
   — le serveur doit joindre Internet au déploiement ; sans Chrome, seul le PDF échoue (message), l'Excel reste disponible.
   Test : `rapportProgrammation.test.js`.
+- **Exports « Excel » / « PDF » de la liste des stages** (≠ rapport de programmation ; `exportStages` / `exportStagesPDF`,
+  services communs `pdf.service.js` / `excel.service.js`, aussi utilisés par offres, aides, audiences) : statuts en **libellés** et
+  couleurs de l'application (`libelleStatut`, `couleurStatut`), mois en ordre chronologique (tri AAAA-MM), cartes sur les **demandes**
+  (racines) : à examiner = En attente + En traitement, acceptées = convention jointe ; le PDF suit les filtres statut / type (2026-12-14).
 - **Tableau de bord admin** (design Bento, 2026-10-31) : `dashboard.service.js` → `aTraiter` (tous les dossiers qui
   attendent une action ; une demande à examiner = En attente **ou** En traitement, car le passage est automatique après
   1 h), `stagesParDirection`, `stagesBientotTermines`. Taux de validation = acceptées / décidées (acceptée = convention

@@ -746,6 +746,56 @@ const downloadDocumentStage = async (req, res) => {
   }
 };
 
+// ── Exports Excel / PDF de la liste des stages ─────────────────
+// Les compteurs suivent les règles du tableau de bord : les demandes ne comptent
+// que les stages racines (pas les renouvellements) ; une demande n'est acceptée
+// que lorsque sa convention est jointe (accepté, en cours, suspendu, expiré,
+// rapport soumis, terminé) — « En cours de programmation » n'en fait pas partie.
+const STATUTS_EXPORT_ACCEPTES = ['ACCEPTE', 'EN_COURS', 'SUSPENDU', 'EXPIRE', 'RAPPORT_SOUMIS', 'TERMINE'];
+const STATUTS_EXPORT_A_EXAMINER = ['EN_ATTENTE', 'EN_COURS_DE_TRAITEMENT'];
+const LIBELLES_TYPE_STAGE = { SOUTENANCE: 'Soutenance', PERFECTIONNEMENT: 'Perfectionnement' };
+
+const chargerStagesExport = async (query) => {
+  const { Stage, Candidat, Direction } = require('../models');
+  const where = { del: 0 };
+  if (query.statusStage) where.statusStage = query.statusStage;
+  if (query.typeStage)   where.typeStage   = query.typeStage;
+  return Stage.findAll({
+    where,
+    include: [
+      { model: Candidat,  as: 'candidat',  attributes: ['nom', 'prenom', 'email', 'telephone'], required: false },
+      { model: Direction, as: 'direction', attributes: ['nom', 'accronyme'],                     required: false },
+    ],
+    // Colonnes utiles seulement : pas les pièces stockées en base (BLOB)
+    attributes: [
+      'idstage', 'stage_parent_idstage', 'typeStage', 'typeEtablissement', 'niveau', 'domaineStage',
+      'dureeStage', 'dateDebutSouhaitee', 'dateDebutEffective', 'dateFinEffective',
+      'statusStage', 'motifRefus', 'createdDate',
+    ],
+    order: [['createdDate', 'DESC']],
+  });
+};
+
+const statistiquesExportStages = (stages) => {
+  const { calcParMois, calcParStatut, calcParDirection } = require('../services/pdf.service');
+  const demandes = stages.filter(s => !s.stage_parent_idstage);
+  const compter = (statuts) => demandes.filter(s => statuts.includes(s.statusStage)).length;
+  return {
+    statsCards: [
+      { label: 'Demandes de stage',             val: demandes.length,                     color: '#0f172a' },
+      { label: 'À examiner',                    val: compter(STATUTS_EXPORT_A_EXAMINER), color: '#f59e0b' },
+      { label: 'Acceptées (convention jointe)', val: compter(STATUTS_EXPORT_ACCEPTES),   color: '#16a34a' },
+      { label: 'Rejetées',                      val: compter(['REJETE']),                color: '#dc2626' },
+    ],
+    parStatut:    calcParStatut(demandes, 'statusStage'),
+    parDirection: calcParDirection(demandes),
+    parMois:      calcParMois(demandes, 'createdDate'),
+  };
+};
+
+const fmtDateExport = (d) => (d ? new Date(d).toLocaleDateString('fr-FR') : '');
+const libelleTypeStage = (t) => LIBELLES_TYPE_STAGE[t] || t || '';
+
 /**
  * Exporter les stages en Excel (.xlsx) — mise en forme, police et
  * graphiques ne sont pas possibles en CSV, d'où le passage à un vrai
@@ -754,56 +804,13 @@ const downloadDocumentStage = async (req, res) => {
  */
 const exportStages = async (req, res) => {
   try {
-    const { Stage, Candidat, Direction } = require('../models');
     const { genererRapportExcel } = require('../services/excel.service');
-    const { calcParStatut, calcParDirection } = require('../services/pdf.service');
-
-    const where = { del: 0 };
-    if (req.query.statusStage) where.statusStage = req.query.statusStage;
-    if (req.query.typeStage)   where.typeStage   = req.query.typeStage;
-
-    const stages = await Stage.findAll({
-      where,
-      include: [
-        {
-          model: Candidat,
-          as: 'candidat',
-          attributes: ['nom', 'prenom', 'email', 'telephone'],
-        },
-        {
-          model: Direction,
-          as: 'direction',
-          attributes: ['nom', 'accronyme'],
-          required: false,
-        },
-      ],
-      attributes: [
-        'idstage', 'typeStage', 'typeEtablissement', 'niveau', 'domaineStage',
-        'dureeStage', 'dateDebutSouhaitee', 'dateDebutEffective', 'dateFinEffective',
-        'statusStage', 'motifRefus', 'estRenouvellement', 'createdDate',
-      ],
-      order: [['createdDate', 'DESC']],
-    });
-
-    // Formater une date ISO en JJ/MM/AAAA
-    const fmt = (d) => d ? new Date(d).toLocaleDateString('fr-FR') : '';
-
-    const total     = stages.length;
-    const enAttente = stages.filter(s => s.statusStage === 'EN_ATTENTE').length;
-    const acceptes  = stages.filter(s => ['PROGRAMMATION_EN_COURS', 'ACCEPTE', 'EN_COURS', 'TERMINE'].includes(s.statusStage)).length;
-    const rejetes   = stages.filter(s => s.statusStage === 'REJETE').length;
+    const stages = await chargerStagesExport(req.query);
 
     const excelBuffer = await genererRapportExcel({
       titre: 'Rapport des Demandes de Stage',
       module: 'STAGES',
-      statsCards: [
-        { label: 'Total demandes', val: total,     color: '#0f172a' },
-        { label: 'En attente',     val: enAttente, color: '#f59e0b' },
-        { label: 'Acceptés',       val: acceptes,  color: '#16a34a' },
-        { label: 'Rejetés',        val: rejetes,   color: '#dc2626' },
-      ],
-      parStatut:    calcParStatut(stages, 'statusStage'),
-      parDirection: calcParDirection(stages),
+      ...statistiquesExportStages(stages),
       colonnes: [
         { label: 'N°',                    key: 'num',               width: 30 },
         { label: 'Nom',                   key: 'nom',               width: 90 },
@@ -813,13 +820,14 @@ const exportStages = async (req, res) => {
         { label: 'Type stage',            key: 'typeStage',         width: 90 },
         { label: 'Établissement',         key: 'typeEtablissement', width: 70 },
         { label: 'Niveau',                key: 'niveau',            width: 60 },
+        { label: 'Direction',             key: 'direction',         width: 60 },
         { label: 'Domaine',               key: 'domaine',           width: 130 },
         { label: 'Durée (mois)',          key: 'duree',             width: 60 },
         { label: 'Date soumission',       key: 'dateSoumission',    width: 70 },
         { label: 'Date début souhaitée',  key: 'dateDebut',         width: 80 },
         { label: 'Date début effective',  key: 'dateDebutEff',      width: 80 },
         { label: 'Date fin effective',    key: 'dateFinEff',        width: 80 },
-        { label: 'Statut',                key: 'statut',            width: 80 },
+        { label: 'Statut',                key: 'statusStage',       width: 90 },
         { label: 'Motif refus',           key: 'motifRefus',        width: 200 },
         { label: 'Renouvellement',        key: 'renouvellement',    width: 60 },
       ],
@@ -829,18 +837,19 @@ const exportStages = async (req, res) => {
         prenom:            s.candidat?.prenom     || '',
         email:             s.candidat?.email      || '',
         telephone:         s.candidat?.telephone  || '',
-        typeStage:         s.typeStage            || '',
+        typeStage:         libelleTypeStage(s.typeStage),
         typeEtablissement: s.typeEtablissement    || '',
         niveau:            s.niveau               || '',
+        direction:         s.direction?.accronyme || s.direction?.nom || '',
         domaine:           s.domaineStage         || '',
         duree:             s.dureeStage           || '',
-        dateSoumission:    fmt(s.createdDate),
-        dateDebut:         fmt(s.dateDebutSouhaitee),
-        dateDebutEff:      fmt(s.dateDebutEffective),
-        dateFinEff:        fmt(s.dateFinEffective),
-        statut:            s.statusStage          || '',
+        dateSoumission:    fmtDateExport(s.createdDate),
+        dateDebut:         fmtDateExport(s.dateDebutSouhaitee),
+        dateDebutEff:      fmtDateExport(s.dateDebutEffective),
+        dateFinEff:        fmtDateExport(s.dateFinEffective),
+        statusStage:       s.statusStage          || '',
         motifRefus:        s.motifRefus           || '',
-        renouvellement:    s.estRenouvellement ? 'Oui' : 'Non',
+        renouvellement:    s.stage_parent_idstage ? 'Oui' : 'Non',
       })),
     });
 
@@ -855,63 +864,36 @@ const exportStages = async (req, res) => {
 
 const exportStagesPDF = async (req, res) => {
   try {
-    const { Stage, Candidat, Direction } = require('../models');
-    const { genererRapportPDF, calcParMois, calcParStatut, calcParDirection } = require('../services/pdf.service');
-
-    const stages = await Stage.findAll({
-      where: { del: 0 },
-      include: [
-        { model: Candidat,  as: 'candidat',  attributes: ['nom', 'prenom', 'email', 'telephone'], required: false },
-        { model: Direction, as: 'direction', attributes: ['nom', 'accronyme'],                     required: false },
-      ],
-      order: [['createdDate', 'DESC']],
-    });
-
-    const fmt = (d) => d ? new Date(d).toLocaleDateString('fr-FR') : '';
-    const total      = stages.length;
-    const enAttente  = stages.filter(s => s.statusStage === 'EN_ATTENTE').length;
-    // Anciennement 'VALIDE'/'TERMINEE' — ces statuts n'existent pas sur Stage
-    // (les vraies valeurs sont ACCEPTE/PROGRAMMATION_EN_COURS/EN_COURS/TERMINE),
-    // le compteur "Acceptés" affichait donc toujours une valeur fausse.
-    const valides    = stages.filter(s => ['PROGRAMMATION_EN_COURS', 'ACCEPTE', 'EN_COURS', 'TERMINE'].includes(s.statusStage)).length;
-    const rejetes    = stages.filter(s => s.statusStage === 'REJETE').length;
+    const { genererRapportPDF } = require('../services/pdf.service');
+    // Mêmes filtres que l'export Excel (statut, type)
+    const stages = await chargerStagesExport(req.query);
 
     const pdf = await genererRapportPDF({
       titre:        'Rapport des Demandes de Stage',
       module:       'STAGES',
-      statsCards: [
-        { label: 'Total demandes', val: total,     color: '#0f172a' },
-        { label: 'En attente',     val: enAttente, color: '#f59e0b' },
-        { label: 'Acceptés',       val: valides,   color: '#16a34a' },
-        { label: 'Rejetés',        val: rejetes,   color: '#dc2626' },
-      ],
-      parStatut:    calcParStatut(stages, 'statusStage'),
-      parDirection: calcParDirection(stages),
-      parMois:      calcParMois(stages, 'createdDate'),
-      // Largeurs ajustées pour tenir dans la zone imprimable (495pt) sans
-      // déborder — la somme dépassait auparavant 495pt, ce qui poussait les
-      // dernières colonnes hors du tableau dessiné.
+      ...statistiquesExportStages(stages),
+      // Largeurs : 495 pt au total (zone imprimable A4).
       colonnes: [
-        { label: 'N°',         key: 'num',         width: 25 },
-        { label: 'Nom',        key: 'nom',         width: 58 },
-        { label: 'Prénom',     key: 'prenom',      width: 55 },
-        { label: 'Type',       key: 'typeStage',   width: 78 },
-        { label: 'Domaine',    key: 'domaine',     width: 82 },
-        { label: 'Durée',      key: 'duree',       width: 34 },
-        { label: 'Dép. souh.',  key: 'dateDebut',  width: 52 },
-        { label: 'Statut',     key: 'statusStage', width: 60 },
-        { label: 'Soumission', key: 'soumission',  width: 51 },
+        { label: 'N°',          key: 'num',         width: 24 },
+        { label: 'Nom',         key: 'nom',         width: 60 },
+        { label: 'Prénom',      key: 'prenom',      width: 58 },
+        { label: 'Type',        key: 'typeStage',   width: 66 },
+        { label: 'Domaine',     key: 'domaine',     width: 76 },
+        { label: 'Durée',       key: 'duree',       width: 30 },
+        { label: 'Dép. souh.',  key: 'dateDebut',   width: 50 },
+        { label: 'Statut',      key: 'statusStage', width: 81 },
+        { label: 'Soumission',  key: 'soumission',  width: 50 },
       ],
       lignes: stages.map((s, i) => ({
         num:         i + 1,
         nom:         s.candidat?.nom     || '',
         prenom:      s.candidat?.prenom  || '',
-        typeStage:   s.typeStage         || '',
+        typeStage:   s.stage_parent_idstage ? 'Renouvellement' : libelleTypeStage(s.typeStage),
         domaine:     s.domaineStage      || '',
-        duree:       s.dureeStage ? `${s.dureeStage}m` : '',
-        dateDebut:   fmt(s.dateDebutSouhaitee),
+        duree:       s.dureeStage ? `${s.dureeStage} mois` : '',
+        dateDebut:   fmtDateExport(s.dateDebutSouhaitee),
         statusStage: s.statusStage,
-        soumission:  fmt(s.createdDate),
+        soumission:  fmtDateExport(s.createdDate),
       })),
     });
 

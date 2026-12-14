@@ -13,22 +13,56 @@ const VERT    = '#16a34a';
 const ORANGE  = '#d97706';
 const BLEU    = '#2563eb';
 
-// ── Couleurs statuts ────────────────────────────────────────
-const STATUT_COULEURS = {
-  EN_ATTENTE:    '#f59e0b',
-  EN_TRAITEMENT: '#3b82f6',
-  ACCEPTE:       '#16a34a',
-  VALIDEE:       '#16a34a',
-  ACTIVE:        '#16a34a',
-  REJETE:        '#dc2626',
-  REJETEE:       '#dc2626',
-  ANNULE:        '#6b7280',
-  CLOTUREE:      '#6b7280',
-  TERMINEE:      '#6b7280',
-  BROUILLON:     '#94a3b8',
-  SOUMISE:       '#3b82f6',
-  EN_COURS:      '#8b5cf6',
+// ── Statuts : couleur et libellé ────────────────────────────
+// Mêmes tons que l'application (pares-frontend core/constants/statuts.ts) :
+// attente (ambre) → examen (bleu ciel) → approuvé (indigo) → validé (vert) →
+// en stage (bleu) → terminé (gris) ; suspendu (orange) ; refusé (rouge).
+const TONS = {
+  attente: '#f59e0b', examen: '#0ea5e9', approuve: '#6366f1', valide: '#16a34a',
+  enCours: '#2563eb', suspendu: '#f97316', neutre: '#6b7280', refuse: '#dc2626',
 };
+const TON_PAR_STATUT = {
+  EN_ATTENTE: 'attente', SOUMIS: 'attente', SOUMISE: 'attente', BROUILLON: 'neutre',
+  EN_COURS_DE_TRAITEMENT: 'examen', EN_TRAITEMENT: 'examen', RAPPORT_SOUMIS: 'examen',
+  PROGRAMMATION_EN_COURS: 'approuve', APPROUVEE: 'approuve',
+  ACCEPTE: 'valide', ACCEPTEE: 'valide', VALIDE: 'valide', VALIDEE: 'valide', ACTIVE: 'valide',
+  EN_COURS: 'enCours', PROLONGE: 'enCours',
+  SUSPENDU: 'suspendu',
+  TERMINE: 'neutre', TERMINEE: 'neutre', EXPIRE: 'neutre', EXPIREE: 'neutre', CLOTUREE: 'neutre', ANNULE: 'neutre',
+  REJETE: 'refuse', REJETEE: 'refuse', REFUSE: 'refuse',
+};
+const STATUT_COULEURS = Object.fromEntries(
+  Object.entries(TON_PAR_STATUT).map(([statut, ton]) => [statut, TONS[ton]])
+);
+
+// Libellés affichés (jamais le code brut « EN_COURS_DE_TRAITEMENT »)
+const LIBELLES_STATUT = {
+  EN_ATTENTE: 'En attente', SOUMIS: 'Soumis', SOUMISE: 'Soumise', BROUILLON: 'Brouillon',
+  EN_COURS_DE_TRAITEMENT: 'En traitement', EN_TRAITEMENT: 'En traitement', RAPPORT_SOUMIS: 'Rapport soumis',
+  PROGRAMMATION_EN_COURS: 'En programmation', APPROUVEE: 'Approuvée',
+  ACCEPTE: 'Accepté', ACCEPTEE: 'Acceptée', VALIDE: 'Validé', VALIDEE: 'Validée', ACTIVE: 'Active',
+  EN_COURS: 'En cours', PROLONGE: 'Prolongé', SUSPENDU: 'Suspendu',
+  TERMINE: 'Terminé', TERMINEE: 'Terminée', EXPIRE: 'Expiré', EXPIREE: 'Expirée',
+  CLOTUREE: 'Clôturée', ANNULE: 'Annulé',
+  REJETE: 'Rejeté', REJETEE: 'Rejetée', REFUSE: 'Refusé',
+};
+// Ordre du circuit, pour classer la légende des statuts
+const ORDRE_STATUTS = Object.keys(LIBELLES_STATUT);
+
+/** Libellé lisible d'un statut ; un code inconnu est mis en forme (« A_B » → « A b »). */
+function libelleStatut(code) {
+  if (!code) return '';
+  if (LIBELLES_STATUT[code]) return LIBELLES_STATUT[code];
+  const texte = String(code).replace(/_/g, ' ').toLowerCase();
+  return texte.charAt(0).toUpperCase() + texte.slice(1);
+}
+
+/** Couleur d'un statut (gris s'il est inconnu, comme dans l'application). */
+function couleurStatut(code) {
+  return STATUT_COULEURS[code] || TONS.neutre;
+}
+
+const COLONNES_STATUT = ['statut', 'status', 'statusOffre', 'statusAide', 'statusStage'];
 
 const chartCanvas = new ChartJSNodeCanvas({ width: 500, height: 260, backgroundColour: 'white' });
 
@@ -50,14 +84,16 @@ async function genBarChart(labels, data, colors) {
       plugins: { legend: { display: false } },
       scales: {
         x: { beginAtZero: true, ticks: { precision: 0, font: { size: 11 } }, grid: { color: '#e2e8f0' } },
-        y: { ticks: { font: { size: 11 } } },
+        // autoSkip: false — sinon Chart.js n'affiche qu'une direction sur deux
+        y: { ticks: { autoSkip: false, font: { size: labels.length > 12 ? 9 : 11 } } },
       },
     },
   });
 }
 
 // ── Génère un graphique en donut ───────────────────────────
-async function genDonutChart(labels, data, colors) {
+// legende: false quand le rapport écrit déjà la légende à côté (PDF).
+async function genDonutChart(labels, data, colors, { legende = true } = {}) {
   return chartCanvas.renderToBuffer({
     type: 'doughnut',
     data: {
@@ -72,7 +108,7 @@ async function genDonutChart(labels, data, colors) {
     options: {
       plugins: {
         legend: {
-          display: true,
+          display: legende,
           position: 'right',
           labels: { font: { size: 10 }, boxWidth: 14, padding: 10 },
         },
@@ -246,10 +282,11 @@ function drawTable(doc, colonnes, lignes, startY) {
 
     let cx = 50;
     colonnes.forEach((col, i) => {
-      const val = String(row[col.key] ?? '');
-      // Colorier les statuts
-      const isStatut = col.key === 'statut' || col.key === 'status' || col.key === 'statusOffre' || col.key === 'statusAide';
-      const color = isStatut ? (STATUT_COULEURS[val] || NOIR) : NOIR;
+      const brut = String(row[col.key] ?? '');
+      // Statuts : libellé lisible, dans la couleur de l'application
+      const isStatut = COLONNES_STATUT.includes(col.key);
+      const val = isStatut ? libelleStatut(brut) : brut;
+      const color = isStatut ? couleurStatut(brut) : NOIR;
       doc.fontSize(7.5).fillColor(color).font(isStatut ? 'Times-Bold' : 'Times-Roman')
         .text(val, cx + 4, y + 5, { width: colW[i] - 8, height: 9, ellipsis: true });
       cx += colW[i];
@@ -297,24 +334,26 @@ async function genererRapportPDF({
   if (parStatut.length > 0) {
     y = sectionHeader(doc, 'Répartition par statut', y);
 
+    // Sans légende dans l'image : elle est écrite à droite, en clair
     const donutBuf = await genDonutChart(
       parStatut.map(s => s.label),
       parStatut.map(s => s.count),
-      parStatut.map(s => STATUT_COULEURS[s.key] || BLEU)
+      parStatut.map(s => couleurStatut(s.key)),
+      { legende: false }
     );
-    doc.image(donutBuf, 50, y, { width: 240, height: 140 });
+    doc.image(donutBuf, 50, y, { fit: [240, 140], align: 'center' });
 
     // Légende textuelle à droite
     let ly = y + 10;
     parStatut.forEach(s => {
-      const c = STATUT_COULEURS[s.key] || BLEU;
+      const c = couleurStatut(s.key);
       doc.rect(310, ly, 10, 10).fill(c);
       doc.fontSize(9).fillColor(NOIR).font('Times-Roman')
         .text(`${s.label} : `, 326, ly + 1, { continued: true })
         .font('Times-Bold').text(String(s.count));
       ly += 18;
     });
-    y += 158;
+    y = Math.max(y + 158, ly + 10);
   }
 
   if (parDirection.length > 0) {
@@ -375,35 +414,36 @@ async function genererRapportPDF({
 }
 
 // ── Calculs statistiques communs ──────────────────────────────
+// Mois classés dans l'ordre chronologique. Le tri se fait sur la clé AAAA-MM :
+// l'ancien tri relisait le libellé (« déc. 2026 »), que JavaScript ne sait pas
+// relire — les mois sortaient dans l'ordre d'apparition (dates décroissantes).
 function calcParMois(items, champDate) {
   const map = {};
   items.forEach(item => {
     const d = item[champDate] || item.createdAt || item.createdDate;
     if (!d) return;
-    const key = new Date(d).toLocaleDateString('fr-FR', { month: 'short', year: 'numeric' });
-    map[key] = (map[key] || 0) + 1;
+    const date = new Date(d);
+    if (Number.isNaN(date.getTime())) return;
+    const cle = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+    if (!map[cle]) {
+      map[cle] = { mois: date.toLocaleDateString('fr-FR', { month: 'short', year: 'numeric' }), count: 0 };
+    }
+    map[cle].count += 1;
   });
-  return Object.entries(map)
-    .sort(([a], [b]) => new Date('01 ' + a) - new Date('01 ' + b))
-    .map(([mois, count]) => ({ mois, count }));
+  return Object.keys(map).sort().map(cle => map[cle]);
 }
 
+// Statuts dans l'ordre du circuit, avec leur libellé
 function calcParStatut(items, champStatut) {
-  const LABELS = {
-    EN_ATTENTE: 'En attente', EN_TRAITEMENT: 'En traitement',
-    ACCEPTE: 'Accepté', VALIDEE: 'Validée', ACTIVE: 'Active',
-    REJETE: 'Rejeté', REJETEE: 'Rejetée', ANNULE: 'Annulé',
-    CLOTUREE: 'Clôturée', TERMINEE: 'Terminée', BROUILLON: 'Brouillon',
-    SOUMISE: 'Soumise', EN_COURS: 'En cours',
-  };
   const map = {};
   items.forEach(item => {
     const s = item[champStatut];
     if (s) map[s] = (map[s] || 0) + 1;
   });
-  return Object.entries(map).map(([key, count]) => ({
-    key, count, label: LABELS[key] || key,
-  }));
+  const rang = (k) => (ORDRE_STATUTS.includes(k) ? ORDRE_STATUTS.indexOf(k) : ORDRE_STATUTS.length);
+  return Object.entries(map)
+    .sort(([a], [b]) => rang(a) - rang(b))
+    .map(([key, count]) => ({ key, count, label: libelleStatut(key) }));
 }
 
 function calcParDirection(items) {
@@ -421,5 +461,6 @@ module.exports = {
   genererRapportPDF, calcParMois, calcParStatut, calcParDirection,
   // Réutilisés par excel.service.js pour insérer les mêmes graphiques dans les
   // exports Excel (images PNG — cohérent visuellement avec le rapport PDF).
-  genBarChart, genDonutChart, STATUT_COULEURS,
+  genBarChart, genDonutChart, genLineChart, STATUT_COULEURS,
+  libelleStatut, couleurStatut, COLONNES_STATUT,
 };
