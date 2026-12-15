@@ -415,6 +415,41 @@ const onTypeStageModifie = async (candidat, stage, ancienType) => {
   }, stage.direction_iddirection);
 };
 
+/**
+ * Le candidat a corrigé la direction et / ou le service de sa demande (avant l'approbation) :
+ * agents de la direction choisie (e-mail + in-app) et, si la direction change, agents de l'ancienne (in-app).
+ */
+const onDirectionStageModifiee = async (candidat, stage, ancienneDirectionId, direction, service) => {
+  const nomCandidat = `${candidat.prenom} ${candidat.nom}`;
+  const libelleDir = direction.accronyme || direction.nom;
+  const libelleSvc = service ? (service.accronyme || service.description) : '';
+  const html = buildAgentNotifHtml('Stage', 'Direction / service de la demande modifiés par le candidat', [
+    { label: 'Candidat', value: nomCandidat },
+    { label: 'Domaine', value: stage.domaineStage },
+    { label: 'Direction', value: libelleDir },
+    { label: 'Service', value: libelleSvc },
+  ]);
+  await notifyAgents('STAGE', 'Demande de stage : direction ou service modifié par le candidat', html, {
+    type: 'STAGE_DIRECTION_MODIFIEE',
+    titre: 'Demande de stage pour votre direction',
+    message: `${nomCandidat} a choisi ${libelleDir}${libelleSvc ? ` (service ${libelleSvc})` : ''} pour sa demande de stage (${stage.domaineStage}).`,
+    link: `${FRONTEND}/dashboard/agent/stages?open=${stage.idstage}`,
+  }, direction.iddirection);
+  if (ancienneDirectionId && ancienneDirectionId !== direction.iddirection) {
+    const agents = await agentsDestinataires('STAGE', ancienneDirectionId);
+    for (const agent of agents) {
+      await inapp.push({
+        recipientType: 'AGENT',
+        recipientId: agent.idagents,
+        type: 'STAGE_DIRECTION_MODIFIEE',
+        titre: 'Demande de stage retirée de votre direction',
+        message: `${nomCandidat} a déplacé sa demande de stage (${stage.domaineStage}) vers ${libelleDir}.`,
+        link: `${FRONTEND}/dashboard/agent/stages`,
+      });
+    }
+  }
+};
+
 /** Prévenir les agents de la nouvelle direction qu'une demande de stage vient de leur être transférée. */
 const onStageTransfere = async (candidat, stage, direction) => {
   const nomCandidat = `${candidat.prenom} ${candidat.nom}`;
@@ -836,6 +871,7 @@ module.exports = {
   onNouvelleDemandeStage,
   onStageTransfere,
   onTypeStageModifie,
+  onDirectionStageModifiee,
   onNouvelleDemandeOffre,
   onNouvelleDemandeAide,
   onNouvelleDemandeAudience,

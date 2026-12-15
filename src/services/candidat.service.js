@@ -855,6 +855,73 @@ const changerTypeStage = async (candidatId, stageId, data, lettreRecommandation 
 };
 
 /**
+ * Le candidat corrige la direction et / ou le service de sa demande de stage (2026-12-15), comme le type :
+ * demande initiale seulement, avant l'approbation (En attente / En traitement), statut conservé.
+ * Le service doit appartenir à la direction (table direction_service) et respecter la limite de 6 mois par service.
+ * Agents de l'ancienne et de la nouvelle direction prévenus ; journal d'audit STAGE_DIRECTION_MODIFIEE (contrôleur).
+ * @returns {Promise<{ stage: object, avant: { directionId, serviceId } }>}
+ */
+const changerDirectionServiceStage = async (candidatId, stageId, data) => {
+  const { Direction, DirectionService } = require('../models');
+  const stage = await Stage.findOne({
+    where: { idstage: stageId, candidats_idcandidats: candidatId, del: 0 },
+    attributes: ['idstage', 'domaineStage', 'statusStage', 'stage_parent_idstage', 'estRenouvellement',
+      'direction_iddirection', 'service_idservice', 'dateDebutSouhaitee', 'dureeStage'],
+  });
+  if (!stage) throw new Error('Demande de stage non trouvée');
+  if (stage.stage_parent_idstage || stage.estRenouvellement) {
+    throw new Error('La direction d\'un renouvellement ne peut pas être modifiée');
+  }
+  if (!STATUTS_TYPE_MODIFIABLE.includes(stage.statusStage)) {
+    throw new Error('La direction et le service ne peuvent plus être modifiés : votre demande a déjà été examinée');
+  }
+
+  const directionId = parseInt(data.direction_iddirection, 10);
+  const serviceId = parseInt(data.service_idservice, 10);
+  if (!directionId) throw new Error('Choisissez une direction');
+  if (!serviceId) throw new Error('Choisissez un service');
+  if (directionId === stage.direction_iddirection && serviceId === stage.service_idservice) {
+    throw new Error('Votre demande est déjà dans cette direction et ce service');
+  }
+
+  const direction = await Direction.findOne({ where: { iddirection: directionId, del: 0 } });
+  if (!direction) throw new Error('Direction introuvable');
+  const service = await Service.findOne({ where: { idservice: serviceId, del: 0 } });
+  const lien = service && await DirectionService.findOne({
+    where: { direction_iddirection: directionId, service_idservice: serviceId },
+  });
+  if (!lien) throw new Error('Ce service n\'appartient pas à la direction choisie');
+
+  // Même contrôle qu'au dépôt pour le service (la pause a déjà été vérifiée au dépôt)
+  if (serviceId !== stage.service_idservice) {
+    verifierLimitesStage({
+      stages: await chargerStagesAcceptes(candidatId),
+      serviceId,
+      debut: stage.dateDebutSouhaitee,
+      dureeMois: parseInt(stage.dureeStage, 10),
+      verifierPause: false,
+    });
+  }
+
+  const avant = { directionId: stage.direction_iddirection, serviceId: stage.service_idservice };
+  await stage.update({ direction_iddirection: directionId, service_idservice: serviceId, lastmodifiedDate: new Date() });
+
+  const candidat = await Candidat.findByPk(candidatId, { attributes: ['idcandidats', 'nom', 'prenom'] });
+  notifService.onDirectionStageModifiee(candidat, stage, avant.directionId, direction, service)
+    .catch(err => console.error('[Stage] Notification changement de direction :', err.message));
+
+  return {
+    stage: {
+      idstage: stage.idstage,
+      direction_iddirection: directionId,
+      service_idservice: serviceId,
+      statusStage: stage.statusStage,
+    },
+    avant,
+  };
+};
+
+/**
  * Remonte la chaîne parent pour trouver le stage racine (stage initial).
  * Un renouvellement pointe vers son parent via stage_parent_idstage.
  */
@@ -1476,6 +1543,7 @@ module.exports = {
   getMesDemandesStage,
   soumettreDemandeStage,
   changerTypeStage,
+  changerDirectionServiceStage,
   soumettreRapportStage,
   getEtatRapportChaine,
   getRapportByStageId,

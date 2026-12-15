@@ -113,6 +113,13 @@ router.put(
 );
 
 /**
+ * PUT /api/candidat/stages/:id/direction
+ * Corriger la direction et / ou le service de sa demande tant qu'elle n'est pas approuvée
+ * Body JSON : direction_iddirection, service_idservice
+ */
+router.put('/stages/:id/direction', candidatController.changerDirectionServiceStage);
+
+/**
  * GET /api/candidat/stages/:id/rapport
  * Récupérer le rapport d'un stage
  */

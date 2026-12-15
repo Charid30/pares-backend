@@ -257,6 +257,12 @@ pares-frontend/src/features/dashboard/
     `Stage`) et réapparaît au retour en soutenance (`aLettreRecommandation` dit si elle existe). Agents de la direction prévenus
     (`onTypeStageModifie`), journal `STAGE_TYPE_MODIFIE`. Écran : lien « Modifier » sur le type, dans le détail de « Mes stages ».
     Test : `candidat.changerTypeStage.test.js`.
+  - **Correction de la direction / du service par le candidat** (2026-12-15, `PUT /candidat/stages/:id/direction`,
+    `changerDirectionServiceStage`) : mêmes conditions que le type (demande initiale, En attente / En traitement), statut conservé ;
+    le service doit appartenir à la direction (`direction_service`) et respecter les 6 mois par service. Agents de la nouvelle
+    direction prévenus (e-mail + in-app), ceux de l'ancienne en in-app (`onDirectionStageModifiee`), journal
+    `STAGE_DIRECTION_MODIFIEE`. Écran : lignes Direction / Service + « Modifier » dans le détail de « Mes stages ».
+    Test : `candidat.changerDirectionService.test.js`.
   - **Retour « En traitement »** (2026-11-18, **ADMIN seul**, `PUT /stages/:id/annuler-approbation`) : une demande « En cours de
     programmation » sans convention revient « En traitement » (date proposée et maître de stage effacés, candidat notifié, journal
     `STAGE_APPROBATION_ANNULEE`) ; renouvellements exclus (ils ont leur « Annuler l'approbation »). Test : `stage.annulerApprobation.test.js`.

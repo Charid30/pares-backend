@@ -186,6 +186,33 @@ const changerTypeStage = async (req, res) => {
 };
 
 /**
+ * Corriger la direction et / ou le service de sa demande de stage, avant l'approbation
+ * PUT /api/candidat/stages/:id/direction — JSON : direction_iddirection, service_idservice
+ */
+const changerDirectionServiceStage = async (req, res) => {
+  try {
+    const { stage, avant } = await candidatService.changerDirectionServiceStage(
+      req.user.candidatId, parseInt(req.params.id, 10), req.body
+    );
+    await auditService.log({
+      agentNom: req.user.username || 'Candidat',
+      action: 'STAGE_DIRECTION_MODIFIEE',
+      module: 'STAGE',
+      entityId: stage.idstage,
+      details: {
+        candidatId: req.user.candidatId,
+        ancienneDirection: avant.directionId, ancienService: avant.serviceId,
+        nouvelleDirection: stage.direction_iddirection, nouveauService: stage.service_idservice,
+      },
+      ip: req.ip,
+    });
+    return success(res, stage, 'Direction et service de la demande modifiés');
+  } catch (err) {
+    return error(res, err.message, 400);
+  }
+};
+
+/**
  * Le candidat peut-il déposer une nouvelle demande de stage ? (avis flottant de l'espace candidat)
  * GET /api/candidat/eligibilite-stage
  */
@@ -422,6 +449,7 @@ const getMesRenouvellements = async (req, res) => {
 module.exports = {
   getEligibiliteStage,
   changerTypeStage,
+  changerDirectionServiceStage,
   getStats,
   // Profil
   getProfil,
