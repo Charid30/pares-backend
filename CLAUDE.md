@@ -258,7 +258,8 @@ pares-frontend/src/features/dashboard/
     (`onTypeStageModifie`), journal `STAGE_TYPE_MODIFIE`. Écran : lien « Modifier » sur le type, dans le détail de « Mes stages ».
     Test : `candidat.changerTypeStage.test.js`.
   - **Correction de la direction / du service par le candidat** (2026-12-15, `PUT /candidat/stages/:id/direction`,
-    `changerDirectionServiceStage`) : mêmes conditions que le type (demande initiale, En attente / En traitement), statut conservé ;
+    `changerDirectionServiceStage`) : demande initiale, En attente / En traitement **ou Rejetée** (correction avant la re-soumission,
+    qui part alors à la nouvelle direction) ; bloquée dès « En cours de programmation » ; statut conservé ;
     le service doit appartenir à la direction (`direction_service`) et respecter les 6 mois par service. Agents de la nouvelle
     direction prévenus (e-mail + in-app), ceux de l'ancienne en in-app (`onDirectionStageModifiee`), journal
     `STAGE_DIRECTION_MODIFIEE`. Écran : lignes Direction / Service + « Modifier » dans le détail de « Mes stages ».

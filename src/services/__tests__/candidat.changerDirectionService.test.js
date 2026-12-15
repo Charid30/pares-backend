@@ -58,9 +58,15 @@ test('en traitement : seul le service change dans la même direction', async () 
 
 test('refusé après l\'approbation et pour un renouvellement', async () => {
   const approuve = await creerDemande({ statusStage: 'PROGRAMMATION_EN_COURS' });
-  await expect(changer(approuve, d2, s2)).rejects.toThrow('déjà été examinée');
+  await expect(changer(approuve, d2, s2)).rejects.toThrow('déjà été approuvée');
   const renouvellement = await creerDemande({ stage_parent_idstage: approuve.idstage });
   await expect(changer(renouvellement, d2, s2)).rejects.toThrow('renouvellement');
+});
+
+test('rejetée : la correction est permise avant la re-soumission', async () => {
+  const stage = await creerDemande({ statusStage: 'REJETE', motifRefus: 'Mauvaise direction' });
+  const { stage: maj } = await changer(stage, d2, s2);
+  expect(maj).toMatchObject({ direction_iddirection: d2.iddirection, service_idservice: s2.idservice, statusStage: 'REJETE' });
 });
 
 test('le service doit appartenir à la direction choisie', async () => {

@@ -856,11 +856,14 @@ const changerTypeStage = async (candidatId, stageId, data, lettreRecommandation 
 
 /**
  * Le candidat corrige la direction et / ou le service de sa demande de stage (2026-12-15), comme le type :
- * demande initiale seulement, avant l'approbation (En attente / En traitement), statut conservé.
+ * demande initiale seulement, avant l'approbation (En attente / En traitement) ou rejetée (correction avant la
+ * re-soumission : la demande renvoyée part à la nouvelle direction), statut conservé.
  * Le service doit appartenir à la direction (table direction_service) et respecter la limite de 6 mois par service.
  * Agents de l'ancienne et de la nouvelle direction prévenus ; journal d'audit STAGE_DIRECTION_MODIFIEE (contrôleur).
  * @returns {Promise<{ stage: object, avant: { directionId, serviceId } }>}
  */
+const STATUTS_DIRECTION_MODIFIABLE = [...STATUTS_TYPE_MODIFIABLE, 'REJETE'];
+
 const changerDirectionServiceStage = async (candidatId, stageId, data) => {
   const { Direction, DirectionService } = require('../models');
   const stage = await Stage.findOne({
@@ -872,8 +875,8 @@ const changerDirectionServiceStage = async (candidatId, stageId, data) => {
   if (stage.stage_parent_idstage || stage.estRenouvellement) {
     throw new Error('La direction d\'un renouvellement ne peut pas être modifiée');
   }
-  if (!STATUTS_TYPE_MODIFIABLE.includes(stage.statusStage)) {
-    throw new Error('La direction et le service ne peuvent plus être modifiés : votre demande a déjà été examinée');
+  if (!STATUTS_DIRECTION_MODIFIABLE.includes(stage.statusStage)) {
+    throw new Error('La direction et le service ne peuvent plus être modifiés : votre demande a déjà été approuvée');
   }
 
   const directionId = parseInt(data.direction_iddirection, 10);
