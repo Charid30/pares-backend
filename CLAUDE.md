@@ -360,6 +360,9 @@ pares-frontend/src/features/dashboard/
   fin du renouvellement, lettre seule, convention reprise du stage actuel (= celle du renouvellement précédent).
   Test : `stage.renouvellementSuivant.test.js`.
 - **Direction** : reprise de la demande de stage d'origine (remonte la chaîne si besoin).
+  **Autre direction = nouvelle demande** (2026-12-15) : la fenêtre de renouvellement affiche la direction et le service du stage
+  (renvoyés par `convention-renouvellement`) ; le bouton « Autre direction » ouvre un popup d'information seulement (nouvelle
+  demande avec toutes les pièces, règles habituelles : après la fin du stage et la pause de 2 ou 3 mois). Le service ne se choisit pas.
 - **Documents** : le candidat ne fournit que sa **lettre**. L'admin et l'agent voient la lettre + la
   **convention de la demande de stage** (`GET /stages/renouvellements/:id/convention-demande`).
 - **Convention du renouvellement** (validé le 2026-10-21) : **obligatoire à l'acceptation** et envoyée dans le

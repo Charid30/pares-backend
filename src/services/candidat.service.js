@@ -1209,6 +1209,9 @@ const getConventionPourRenouvellement = async (candidatId, stageId) => {
       dureeStage: stage.dureeStage,
       dateDebutEffective: stage.dateDebutEffective,
       dateFinEffective: stage.dateFinEffective,
+      // Le renouvellement reste dans la direction du stage (une autre direction = nouvelle demande, écran)
+      direction_iddirection: stage.direction_iddirection,
+      service_idservice: stage.service_idservice,
     },
     convention: convention ? {
       iddocument: convention.iddocument,
