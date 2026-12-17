@@ -79,7 +79,7 @@ const createStageSchema = Joi.object({
     .required()
     .custom((value, helpers) => {
       const jour = new Date(value).getUTCDate();
-      if (jour !== 1 && jour !== 15) {
+      if (jour !== 1) { // 1er du mois seulement (2026-12-17)
         return helpers.error('date.jourInvalide');
       }
       return value;
@@ -88,7 +88,7 @@ const createStageSchema = Joi.object({
       'date.base':        'La date de début doit être une date valide',
       'date.min':         'La date de début doit être dans le futur',
       'any.required':     'La date de début souhaitée est requise',
-      'date.jourInvalide':'La date de début doit être le 1er ou le 15 du mois',
+      'date.jourInvalide':'La date de début doit être le 1er du mois',
     }),
 });
 

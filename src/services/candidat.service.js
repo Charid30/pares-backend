@@ -554,6 +554,18 @@ const soumettreDemandeStage = async (candidatId, data, files) => {
     throw new Error('Le service est requis pour soumettre une demande de stage');
   }
 
+  // Date de début souhaitée : le 1er d'un mois à venir seulement (2026-12-17 ; le 15 était encore accepté au dépôt)
+  const debutSouhaite = new Date(data.dateDebutSouhaitee);
+  if (!data.dateDebutSouhaitee || Number.isNaN(debutSouhaite.getTime())) {
+    throw new Error('La date de début souhaitée est requise');
+  }
+  if (debutSouhaite.getUTCDate() !== 1) {
+    throw new Error('La date de début souhaitée doit être le 1er du mois');
+  }
+  if (debutSouhaite <= new Date()) {
+    throw new Error('La date de début souhaitée doit être dans le futur');
+  }
+
   // Limites de durée : 6 mois par service à vie, 6 mois par année civile, pause après le dernier stage
   verifierLimitesStage({
     stages: await chargerStagesAcceptes(candidatId),

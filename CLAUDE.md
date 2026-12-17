@@ -235,6 +235,8 @@ pares-frontend/src/features/dashboard/
 
 - Circuit demande de stage (validé le 2026-10-21) :
   1. **En attente** au dépôt (toutes les pièces sont exigées au dépôt).
+     **Date de début souhaitée : le 1er d'un mois à venir seulement** (2026-12-17) : calendrier du candidat et contrôle serveur
+     (`soumettreDemandeStage`, `createStageSchema`). Avant, le 15 était encore proposé au candidat et accepté au dépôt.
   2. **En traitement** : automatique **une heure après** le dépôt ou la re-soumission (`stageStatusJob.mettreEnTraitementDemandes`,
      stages racines uniquement) — plus de bouton « Traiter ».
   3. **Approuver** (agent APPROUVER de la direction, depuis En attente ou En traitement, avec une date proposée)

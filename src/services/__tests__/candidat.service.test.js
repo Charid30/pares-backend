@@ -37,8 +37,30 @@ const demandeValide = (direction, service, overrides = {}) => ({
   direction_iddirection: direction.iddirection,
   service_idservice: service.idservice,
   dureeStage: 2,
-  dateDebutSouhaitee: '2026-09-01',
+  dateDebutSouhaitee: `${new Date().getFullYear() + 1}-01-01`, // 1er d'un mois à venir
   ...overrides,
+});
+
+describe('date de début souhaitée (1er du mois seulement)', () => {
+  beforeEach(async () => {
+    await resetDb();
+  });
+
+  test('le 15 est refusé au dépôt', async () => {
+    const candidat = await creerCandidat();
+    const { direction, service } = await creerDirectionEtService();
+    await expect(candidatService.soumettreDemandeStage(candidat.idcandidats,
+      demandeValide(direction, service, { dateDebutSouhaitee: `${new Date().getFullYear() + 1}-02-15` }), fichiersComplets()))
+      .rejects.toThrow('doit être le 1er du mois');
+  });
+
+  test('un 1er déjà passé est refusé', async () => {
+    const candidat = await creerCandidat();
+    const { direction, service } = await creerDirectionEtService();
+    await expect(candidatService.soumettreDemandeStage(candidat.idcandidats,
+      demandeValide(direction, service, { dateDebutSouhaitee: '2020-01-01' }), fichiersComplets()))
+      .rejects.toThrow('dans le futur');
+  });
 });
 
 describe('soumettreDemandeStage', () => {
