@@ -1,13 +1,12 @@
 // src/controllers/stage.controller.js
 const stageService = require('../services/stage.service');
+const { dispositionFichier } = require('../utils/contentDisposition.util');
 const { updateAllStageStatuses } = require('../jobs/stageStatusJob');
 const { success, error } = require('../utils/response.util');
 const auditService = require('../services/audit.service');
 const { Role, Permission } = require('../models');
 const { Op } = require('sequelize');
 
-// Protège contre l'injection CRLF dans le header Content-Disposition
-const sanitizeFilename = (name) => (name || 'document.pdf').replace(/[\r\n"]/g, '_');
 
 // Rôles dont la portée d'ACTION (approuver/valider/rejeter/évaluer) ET de lecture
 // n'est pas limitée à une direction (administration globale).
@@ -300,7 +299,7 @@ const downloadStageDocument = async (req, res) => {
     );
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${sanitizeFilename(document.filename)}"`);
+    res.setHeader('Content-Disposition', dispositionFichier('attachment', document.filename));
     res.send(document.buffer);
   } catch (err) {
     return error(res, err.message, 404);
@@ -316,7 +315,7 @@ const downloadConventionStage = async (req, res) => {
     const document = await stageService.downloadConventionStage(req.params.id, await buildDocumentStageAccess(req.user));
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${sanitizeFilename(document.filename)}"`);
+    res.setHeader('Content-Disposition', dispositionFichier('attachment', document.filename));
     res.send(document.buffer);
   } catch (err) {
     return error(res, err.message, 404);
@@ -463,7 +462,7 @@ const downloadLettreRenouvellement = async (req, res) => {
   try {
     const document = await stageService.downloadLettreRenouvellement(req.params.id);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${sanitizeFilename(document.filename)}"`);
+    res.setHeader('Content-Disposition', dispositionFichier('attachment', document.filename));
     res.send(document.buffer);
   } catch (err) {
     return error(res, err.message, 404);
@@ -478,7 +477,7 @@ const downloadConventionRenouvellement = async (req, res) => {
   try {
     const document = await stageService.downloadConventionRenouvellement(req.params.id);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${sanitizeFilename(document.filename)}"`);
+    res.setHeader('Content-Disposition', dispositionFichier('attachment', document.filename));
     res.send(document.buffer);
   } catch (err) {
     return error(res, err.message, 404);
@@ -493,7 +492,7 @@ const downloadConventionDemandeRenouvellement = async (req, res) => {
   try {
     const document = await stageService.downloadConventionDemandeRenouvellement(req.params.id);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${sanitizeFilename(document.filename)}"`);
+    res.setHeader('Content-Disposition', dispositionFichier('attachment', document.filename));
     res.send(document.buffer);
   } catch (err) {
     return error(res, err.message, 404);
@@ -628,7 +627,7 @@ const downloadRapport = async (req, res) => {
     const document = await stageService.downloadRapport(req.params.id, await buildDocumentStageAccess(req.user));
     
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${sanitizeFilename(document.filename)}"`);
+    res.setHeader('Content-Disposition', dispositionFichier('attachment', document.filename));
     res.send(document.buffer);
   } catch (err) {
     return error(res, err.message, 404);
@@ -739,7 +738,7 @@ const downloadDocumentStage = async (req, res) => {
     const document = await stageService.downloadDocumentStage(req.params.id, access);
     
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${sanitizeFilename(document.filename)}"`);
+    res.setHeader('Content-Disposition', dispositionFichier('attachment', document.filename));
     res.send(document.buffer);
   } catch (err) {
     return error(res, err.message, 404);
@@ -1288,7 +1287,7 @@ const getDemandeModificationFichier = (field) => async (req, res) => {
     );
     res.set({
       'Content-Type': mimetype || 'application/octet-stream',
-      'Content-Disposition': `inline; filename="${filename}"`,
+      'Content-Disposition': dispositionFichier('inline', filename),
     });
     return res.send(buffer);
   } catch (err) {
@@ -1369,7 +1368,7 @@ const rapportProgrammation = async (req, res) => {
     res.setHeader('Content-Type', format === 'pdf'
       ? 'application/pdf'
       : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="${nom}"`);
+    res.setHeader('Content-Disposition', dispositionFichier('attachment', nom));
     return res.send(fichier);
   } catch (err) {
     return error(res, err.message, 500);

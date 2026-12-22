@@ -1,5 +1,6 @@
 // src/controllers/demandeAudience.controller.js
 const demandeAudienceService = require('../services/demandeAudience.service');
+const { dispositionFichier } = require('../utils/contentDisposition.util');
 const auditService = require('../services/audit.service');
 const { Agent, AgentDirection, Role, Permission, DemandeAudience } = require('../models');
 const { resolveAgentDirectionIds } = require('../utils/agentDirections.util');
@@ -231,7 +232,7 @@ const getFichier = async (req, res) => {
     const { buffer, filename, size } = await demandeAudienceService.getFichierDemande(demandeId);
     res.set({
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `inline; filename="${filename}"`,
+      'Content-Disposition': dispositionFichier('inline', filename),
       'Content-Length': size,
     });
     return res.send(buffer);

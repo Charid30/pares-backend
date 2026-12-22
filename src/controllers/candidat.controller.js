@@ -1,5 +1,6 @@
 // src/controllers/candidat.controller.js
 const candidatService = require('../services/candidat.service');
+const { dispositionFichier } = require('../utils/contentDisposition.util');
 const stageService = require('../services/stage.service');
 const auditService = require('../services/audit.service');
 const { success, error } = require('../utils/response.util');
@@ -110,7 +111,7 @@ const downloadAttestation = async (req, res) => {
 
     // Définir les headers pour le téléchargement
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${attestation.filename}"`);
+    res.setHeader('Content-Disposition', dispositionFichier('attachment', attestation.filename));
     res.setHeader('Content-Length', attestation.size);
 
     // Envoyer le fichier
@@ -411,7 +412,7 @@ const downloadLettreRenouvellementCandidat = async (req, res) => {
       return error(res, 'Accès non autorisé', 403);
     const document = await stageService.downloadLettreRenouvellement(req.params.id);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="${document.filename}"`);
+    res.setHeader('Content-Disposition', dispositionFichier('inline', document.filename));
     res.send(document.buffer);
   } catch (err) {
     return error(res, err.message, 404);
@@ -430,7 +431,7 @@ const downloadConventionRenouvellementCandidat = async (req, res) => {
       return error(res, 'Accès non autorisé', 403);
     const document = await stageService.downloadConventionRenouvellement(req.params.id);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="${document.filename}"`);
+    res.setHeader('Content-Disposition', dispositionFichier('inline', document.filename));
     res.send(document.buffer);
   } catch (err) {
     return error(res, err.message, 404);

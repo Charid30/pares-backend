@@ -1,5 +1,6 @@
 // src/controllers/offre.controller.js
 const offreService = require('../services/offre.service');
+const { dispositionFichier } = require('../utils/contentDisposition.util');
 const { success, error } = require('../utils/response.util');
 const auditService = require('../services/audit.service');
 const fileStorage = require('../utils/fileStorage.util');
@@ -209,7 +210,7 @@ const getFichierOffre = async (req, res) => {
     const filename = offre[`${type}_filename`] || `${type}.pdf`;
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.setHeader('Content-Disposition', dispositionFichier('inline', filename));
     res.setHeader('Content-Length', buffer.length);
     return res.send(buffer);
   } catch (err) {

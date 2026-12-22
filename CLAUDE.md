@@ -126,6 +126,10 @@ pares-frontend/src/features/dashboard/
   « é » devient « Ã© » (multer lit le nom en latin1, les navigateurs l'envoient en UTF-8). Noms déjà abîmés réparés par
   `migration_prod_noms_fichiers_utf8.js` (524 sur la copie de prod, toutes les colonnes `*_filename`, fichiers sur disque inchangés).
   Test : `stage.documentsTaille.test.js`.
+- **En-tête de téléchargement** (2026-12-22) : toujours `dispositionFichier('inline' | 'attachment', nom)`
+  (`utils/contentDisposition.util.js`), jamais `` `filename="${nom}"` `` : Node refuse dans un en-tête tout caractère
+  au-delà de U+00FF (« ’ », « — », « Ǹ »), le téléchargement échouait (bouton « Voir » de la convention côté candidat,
+  13 conventions sur la copie de prod). Nom ASCII de repli + vrai nom en `filename*=UTF-8''…`. Test : `contentDisposition.test.js`.
 - **Lecture d'un dossier par son numéro (audit 2026-11-04)** : fiche, pièces, convention et rapport d'un stage
   (`GET /stages/:id`, `/:id/documents/:type`, `/:id/convention`, `/rapports/:id`…) passent par
   `buildDocumentStageAccess` + `assertLectureStage` : candidat = ses stages, agent = permission STAGE ou RENOUVELLEMENT
