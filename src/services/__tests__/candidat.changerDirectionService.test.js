@@ -96,3 +96,11 @@ test('limite de 6 mois par service vérifiée pour le nouveau service', async ()
   const stage = await creerDemande();
   await expect(changer(stage, d2, s2)).rejects.toThrow('plus ouvert');
 });
+
+test('« Mes stages » renvoie la direction et le service de chaque demande (affichage et correction)', async () => {
+  const stage = await creerDemande();
+  const res = await candidatService.getMesDemandesStage(candidat.idcandidats);
+  const items = Array.isArray(res) ? res : (res.items || res.data || res);
+  const item = items.find(i => i.idstage === stage.idstage);
+  expect(item).toMatchObject({ direction_iddirection: d1.iddirection, service_idservice: s1.idservice });
+});

@@ -448,6 +448,9 @@ const getMesDemandesStage = async (candidatId) => {
       typeStage: stage.typeStage,
       niveau: stage.niveau,
       domaineStage: stage.domaineStage,
+      // Direction et service choisis (affichés et corrigeables dans « Mes stages »)
+      direction_iddirection: stage.direction_iddirection,
+      service_idservice: stage.service_idservice,
       dureeStage: stage.dureeStage,
       dateDebutSouhaitee: stage.dateDebutSouhaitee,
       dateDebutEffective: stage.dateDebutEffective,
