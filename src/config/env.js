@@ -9,6 +9,10 @@ if (!process.env.JWT_SECRET) {
   console.error('\x1b[31m%s\x1b[0m', 'ERREUR CRITIQUE : JWT_SECRET non défini. Ajoutez JWT_SECRET dans votre fichier .env et redémarrez.');
   process.exit(1);
 }
+// Une clé courte se devine par force brute hors ligne à partir d'un seul jeton : avertir sans bloquer le démarrage
+if (process.env.JWT_SECRET.length < 32 && process.env.NODE_ENV !== 'test') {
+  console.warn('\x1b[33m%s\x1b[0m', 'ATTENTION : JWT_SECRET fait moins de 32 caractères. Utilisez une clé aléatoire longue (64 caractères ou plus).');
+}
 
 module.exports = {
   // Configuration Serveur
