@@ -25,6 +25,7 @@ const requete = (overrides = {}) => ({
 
 beforeEach(async () => {
   await resetDb();
+  securityMiddleware._viderMemoire();
 });
 
 // recordAttempt() n'est jamais "await" par securityMiddleware (fire-and-forget
@@ -245,6 +246,80 @@ describe('securityMiddleware — explorateur de base de l\'admin', () => {
     const next = jest.fn();
     await securityMiddleware(requeteExplorer(token, { ip, body: { ...SQL, note: '<script>alert(1)</script>' } }), res, next);
     expect(next).not.toHaveBeenCalled();
+    await attendreBannedIp(ip, (r) => r.attempts >= 1);
+  });
+});
+
+describe('securityMiddleware — champs de mot de passe', () => {
+  test.each([
+    ['password', 'Kevin#{2026}'],
+    ['password', 'Sonabhy${25}'],
+    ['newPassword', 'Pass{{2026}}'],
+    ['confirmPassword', 'Abc;sh2026'],
+    ['motDePasse', "Test'or'1"],
+  ])('laisse passer un mot de passe à symboles (%s = %s)', async (champ, valeur) => {
+    const res = mockRes();
+    const next = jest.fn();
+    await securityMiddleware(requete({ body: { username: 'agent', [champ]: valeur } }), res, next);
+    expect(next).toHaveBeenCalled();
+    expect(res.status).not.toHaveBeenCalled();
+  });
+
+  test('les autres champs du formulaire de connexion restent analysés', async () => {
+    const ip = '203.0.113.70';
+    const res = mockRes();
+    const next = jest.fn();
+    await securityMiddleware(requete({ ip, body: { username: "admin' OR '1'='1", password: 'x' } }), res, next);
+    expect(next).not.toHaveBeenCalled();
+    await attendreBannedIp(ip, (r) => r.attempts >= 1);
+  });
+});
+
+describe('securityMiddleware — requêtes simultanées (robot, 18/11/2026)', () => {
+  test('4 requêtes au même instant : 2 tentatives au plus, les suivantes reçoivent 403, une seule alerte', async () => {
+    const notifService = require('../../services/notification.service');
+    const alerte = jest.spyOn(notifService, 'onIpBannie').mockResolvedValue();
+    const ip = '203.0.113.70';
+    const sondes = ['/etc/passwd', '../../../etc/shadow', '../../../../windows/system32', '/proc/self/environ'];
+    const reponses = sondes.map(() => mockRes());
+
+    await Promise.all(sondes.map((s, i) => securityMiddleware(requete({ ip, query: { file: s } }), reponses[i], jest.fn())));
+    const codes = reponses.map((r) => r.status.mock.calls[0][0]).sort();
+    expect(codes).toEqual([400, 400, 403, 403]);
+
+    const record = await attendreBannedIp(ip, (r) => r.attempts >= 2 && r.banned_until, 3000);
+    // laisser se terminer les écritures du journal
+    await new Promise((r) => setTimeout(r, 100));
+
+    expect(record.attempts).toBe(2);
+    expect(record.banned_until).not.toBeNull();
+    expect(alerte).toHaveBeenCalledTimes(1);
+    expect(await AuditLog.count({ where: { action: 'IP_BANNIE', ip_address: ip } })).toBe(1);
+    alerte.mockRestore();
+  });
+
+  test('les détails du journal se lisent comme un objet, même stockés en texte (MariaDB)', async () => {
+    const log = await AuditLog.create({ action: 'INJECTION_TENTATIVE', module: 'SECURITE', ip_address: '203.0.113.71', details: { pattern: 'PATH_SENSITIVE' } });
+    log.setDataValue('details', '{"pattern":"PATH_SENSITIVE","path":"/api/x"}');
+    expect(log.details).toEqual({ pattern: 'PATH_SENSITIVE', path: '/api/x' });
+    expect(log.toJSON().details.path).toBe('/api/x');
+  });
+
+  test('une tentative déjà en base compte : la 1re requête de la rafale bannit', async () => {
+    const ip = '203.0.113.72';
+    await BannedIp.create({ ip_address: ip, attempts: 1, banned_until: null });
+    const reponses = [mockRes(), mockRes(), mockRes()];
+    await Promise.all(reponses.map((res) => securityMiddleware(requete({ ip, query: { f: '/etc/passwd' } }), res, jest.fn())));
+    expect(reponses.map((r) => r.status.mock.calls[0][0]).sort()).toEqual([400, 403, 403]);
+    await attendreBannedIp(ip, (r) => r.attempts >= 2 && r.banned_until, 3000);
+  });
+
+  test('une seule tentative ne bloque pas les requêtes normales suivantes', async () => {
+    const ip = '203.0.113.73';
+    await securityMiddleware(requete({ ip, query: { f: '/etc/passwd' } }), mockRes(), jest.fn());
+    const next = jest.fn();
+    await securityMiddleware(requete({ ip, body: { titre: 'Demande normale' } }), mockRes(), next);
+    expect(next).toHaveBeenCalled();
     await attendreBannedIp(ip, (r) => r.attempts >= 1);
   });
 });

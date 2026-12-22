@@ -1,7 +1,8 @@
 // src/middlewares/security.middleware.js
 // Détecte les tentatives d'injection (SQL, XSS, path traversal, commandes)
-// et bannit l'IP pour 72h après 5 tentatives.
+// et bannit l'IP pour 72h après 2 tentatives (BAN_THRESHOLD), même envoyées en rafale.
 
+const { Op } = require('sequelize');
 const BannedIp = require('../models/BannedIp');
 const AuditLog = require('../models/AuditLog');
 const notifService = require('../services/notification.service');
@@ -74,7 +75,14 @@ function getIp(req) {
 // Analyser récursivement un objet/chaîne pour détecter des patterns.
 // Retourne aussi la clé et la valeur (tronquée) ayant déclenché la détection,
 // pour permettre à l'administrateur d'inspecter la requête suspecte a posteriori.
+// Champs de mot de passe (password, newPassword, confirmPassword, motDePasse…) : jamais analysés.
+// Un mot de passe n'est ni affiché ni placé dans une requête SQL (il est seulement haché), et un mot de
+// passe fort comme « Kevin#{2026} » ressemblait à une injection : refus puis bannissement de l'IP
+// (souvent partagée par tout un bureau) au 2e essai de connexion.
+const CHAMP_MOT_DE_PASSE = /password|mot_?de_?passe|^mdp/i;
+
 function detectInValue(value, key = null) {
+  if (key && CHAMP_MOT_DE_PASSE.test(key)) return null;
   if (typeof value === 'string') {
     for (const { regex, label } of INJECTION_PATTERNS) {
       if (regex.test(value)) {
@@ -90,30 +98,50 @@ function detectInValue(value, key = null) {
   return null;
 }
 
-// Enregistrer la tentative en base (async, non bloquant)
+// Enregistrer la tentative en base (async, non bloquant).
+// Les robots envoient souvent plusieurs requêtes au même instant : le compteur est donc incrémenté
+// par la base (UPDATE attempts = attempts + 1) et le bannissement posé par une mise à jour conditionnelle.
+// Avant (18/11/2026, 34.118.70.1) : 4 requêtes simultanées lisaient toutes « 1 tentative », écrivaient
+// toutes « 2 » et chacune envoyait l'alerte « IP bannie » (3 alertes, compteur faux).
 async function recordAttempt(ip, match, req) {
   const { label: pattern, field: matchedField, value: matchedValue } = match;
   try {
-    const [record, created] = await BannedIp.findOrCreate({
-      where: { ip_address: ip },
-      defaults: { attempts: 1, last_pattern: pattern, banned_until: null },
-    });
-
-    if (!created) {
-      record.attempts += 1;
-      record.last_pattern = pattern;
-
-      if (record.attempts >= BAN_THRESHOLD) {
-        record.banned_until = new Date(Date.now() + BAN_DURATION_MS);
+    // Pas de findOrCreate : sa transaction interne échoue quand plusieurs requêtes arrivent ensemble.
+    let record = await BannedIp.findOne({ where: { ip_address: ip } });
+    let created = false;
+    if (!record) {
+      try {
+        record = await BannedIp.create({ ip_address: ip, attempts: 1, last_pattern: pattern, banned_until: null });
+        created = true;
+      } catch (err) {
+        // Deux créations simultanées : l'une échoue sur l'unicité de l'IP, la ligne existe désormais.
+        if (err.name !== 'SequelizeUniqueConstraintError') throw err;
+        record = await BannedIp.findOne({ where: { ip_address: ip } });
       }
+    }
 
-      await record.save();
+    let vientDEtreBannie = false;
+    if (!created) {
+      await BannedIp.increment('attempts', { by: 1, where: { id: record.id } });
+      await BannedIp.update({ last_pattern: pattern }, { where: { id: record.id } });
+      await record.reload();
+
+      if (record.attempts >= BAN_THRESHOLD && !record.permanent) {
+        const maintenant = new Date();
+        // Une seule requête « gagne » le passage au bannissement : c'est elle qui alerte les administrateurs.
+        const [nb] = await BannedIp.update(
+          { banned_until: new Date(maintenant.getTime() + BAN_DURATION_MS) },
+          { where: { id: record.id, [Op.or]: [{ banned_until: null }, { banned_until: { [Op.lte]: maintenant } }] } },
+        );
+        vientDEtreBannie = nb > 0;
+        await record.reload();
+      }
     }
 
     await AuditLog.create({
       agent_id:   null,
       agent_nom:  null,
-      action:     record.attempts >= BAN_THRESHOLD ? 'IP_BANNIE' : 'INJECTION_TENTATIVE',
+      action:     vientDEtreBannie ? 'IP_BANNIE' : 'INJECTION_TENTATIVE',
       module:     'SECURITE',
       entity_id:  null,
       details: {
@@ -131,7 +159,7 @@ async function recordAttempt(ip, match, req) {
 
     // Alerter les administrateurs uniquement au moment précis où l'IP bascule en banni
     // (pas à chaque tentative suivante, bloquée en amont par le middleware une fois bannie).
-    if (record.attempts === BAN_THRESHOLD) {
+    if (vientDEtreBannie) {
       notifService.onIpBannie({
         ip,
         pattern,
@@ -147,13 +175,48 @@ async function recordAttempt(ip, match, req) {
   }
 }
 
+// Compteur en mémoire : limite stricte de BAN_THRESHOLD tentatives, même pour une rafale.
+// Les requêtes d'une rafale passent toutes le contrôle en base avant que la 2e tentative y soit écrite
+// (quelques millisecondes). Ce compteur est lu et mis à jour sans attente (Node exécute ce code d'un
+// seul tenant) : dès la 2e tentative, les requêtes suivantes reçoivent 403 sans être analysées.
+// La base reste la référence (bannissement de 72 h, levée par l'admin) : une entrée en mémoire ne vit
+// que MEMOIRE_DUREE_MS, le temps que le bannissement soit écrit. PARES tourne en un seul processus (PM2
+// en mode fork) ; avec plusieurs processus, chacun aurait son compteur et la base resterait le rempart.
+const MEMOIRE_DUREE_MS = 60 * 1000;
+const tentativesEnMemoire = new Map(); // ip -> { tentatives, banni, expire }
+
+function entreeMemoire(ip) {
+  const entree = tentativesEnMemoire.get(ip);
+  if (entree && entree.expire <= Date.now()) {
+    tentativesEnMemoire.delete(ip);
+    return null;
+  }
+  return entree || null;
+}
+
+// Nettoyage des entrées expirées (sans empêcher l'arrêt du processus)
+setInterval(() => {
+  const maintenant = Date.now();
+  for (const [ip, entree] of tentativesEnMemoire) {
+    if (entree.expire <= maintenant) tentativesEnMemoire.delete(ip);
+  }
+}, 5 * 60 * 1000).unref();
+
+const refusIpBannie = (res) => res.status(403).json({
+  success: false,
+  message: 'Accès refusé. Votre adresse IP est bannie suite à des tentatives d\'attaque.',
+});
+
 // Middleware principal
 const securityMiddleware = async (req, res, next) => {
   const ip = getIp(req);
+  if (entreeMemoire(ip)?.banni) return refusIpBannie(res);
+  let tentativesEnBase = 0;
 
   // 1. Vérifier si l'IP est bannie
   try {
     const banned = await BannedIp.findOne({ where: { ip_address: ip } });
+    tentativesEnBase = banned?.attempts || 0;
     if (banned?.permanent) {
       return res.status(403).json({
         success: false,
@@ -177,11 +240,20 @@ const securityMiddleware = async (req, res, next) => {
     const { query, ...reste } = body; // eslint-disable-line no-unused-vars
     body = reste;
   }
+  // Reprise après les attentes ci-dessus : une autre requête de la rafale a pu bannir l'IP entre-temps.
+  // À partir d'ici, plus aucune attente jusqu'à la mise à jour du compteur.
+  if (entreeMemoire(ip)?.banni) return refusIpBannie(res);
+
   const sources = [body, req.params, req.query];
   for (const source of sources) {
     if (!source) continue;
     const match = detectInValue(source);
     if (match) {
+      const entree = entreeMemoire(ip) || { tentatives: tentativesEnBase, banni: false };
+      entree.tentatives += 1;
+      entree.banni = entree.tentatives >= BAN_THRESHOLD;
+      entree.expire = Date.now() + MEMOIRE_DUREE_MS;
+      tentativesEnMemoire.set(ip, entree);
       recordAttempt(ip, match, req); // async, ne bloque pas la réponse
       return res.status(400).json({
         success: false,
@@ -194,3 +266,5 @@ const securityMiddleware = async (req, res, next) => {
 };
 
 module.exports = securityMiddleware;
+// Tests uniquement : vider le compteur en mémoire entre deux tests.
+module.exports._viderMemoire = () => tentativesEnMemoire.clear();

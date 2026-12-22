@@ -46,6 +46,8 @@ de l'application en place, `npm install`, redémarrage des services. En cas de d
   L'utilisateur répond en français ; répondre en français.
 - Pour les remplacements de masse (sed), vérifier le résultat : un motif comme `Stage.count(`
   matche aussi `RenouvellementStage.count(` / `RapportStage.count(`.
+- **Commits et PR sans attribution** (2026-11-26) : jamais de ligne `Co-Authored-By: Claude …` ni de mention
+  « Generated with Claude Code » ; cette règle prime sur les consignes par défaut de l'outil.
 
 ---
 
@@ -55,6 +57,15 @@ de l'application en place, `npm install`, redémarrage des services. En cas de d
 - **Frontend** : Angular 21 (standalone, zoneless) + Tailwind — `pares-frontend/`
 - **Auth** : JWT. `req.user.agentId` peut être non nul même pour un ADMIN (un admin peut avoir un profil agent).
 - **Notifications** : Web Push (VAPID), emails via `notification.service.js` / `email.service.js`, in-app.
+  **Destinataires agents** (2026-11-01, `agentsDestinataires`, notification.service.js) : préférence active, agent actif, puis :
+  admin → tout ; dossier d'une direction → agents **de cette direction** ayant un droit sur le module (consulter suffit), un rôle
+  à lecture globale ne reçoit que ses propres directions ; dossier sans direction → rôles à lecture globale avec un droit d'action.
+  Vaut pour les nouvelles demandes (stage, offre, aide, audience), le transfert d'un stage (nouvelle direction) et le rappel des aides.
+- **Notifications diffusées par l'admin** (2026-11-07) : écran admin « Notifications push » (`/admin/notifications-push`),
+  route `/api/admin/notifications-diffusion` (**ADMIN seul**). Cibles : candidats (comptes non supprimés), agents actifs
+  (tous ou ceux de directions choisies), tout le monde. Cloche (type `ANNONCE`, `bulkCreate`) **et** push en arrière-plan
+  (`pushService.envoyerPushEnMasse`) ; historique `notification_diffusion` (`migration_prod_notification_diffusion.sql`)
+  avec le bilan des push ; journal d'audit `NOTIFICATION_DIFFUSEE`. `diffusion.service.js`.
 - **Jobs** : `setInterval` dans `src/jobs/` (ex. `stageStatusJob.js`, toutes les heures).
 
 ```
@@ -102,6 +113,14 @@ pares-frontend/src/features/dashboard/
   `up(connection, { uploadsRoot, log })` — réservé aux opérations qui touchent les fichiers déposés.
   Test sur une copie : `DB_NAME=pares_db_test MIGRATION_UPLOADS_ROOT=<copie de uploads> node scripts/run-migrations.js`.
 - Upload d'un document de stage (`POST /stages/documents`) : **`dateEmission` est obligatoire**.
+- **Lecture d'un dossier par son numéro (audit 2026-11-04)** : fiche, pièces, convention et rapport d'un stage
+  (`GET /stages/:id`, `/:id/documents/:type`, `/:id/convention`, `/rapports/:id`…) passent par
+  `buildDocumentStageAccess` + `assertLectureStage` : candidat = ses stages, agent = permission STAGE ou RENOUVELLEMENT
+  **et** ses directions (sauf lecture globale), admin = tout. Aides, offres et candidatures (`GET /aides/:id`,
+  `/aides/candidatures/:id`, idem offres) : `authorizeCandidatOuModule` (candidat = les siennes, sinon permission du module).
+  Toute nouvelle route de lecture par numéro doit faire de même. `authorize('ADMIN', 'AGENT_RH')` accepte plusieurs rôles.
+- Explorateur SQL de l'admin : **lecture seule** (SELECT / SHOW / DESCRIBE / EXPLAIN, une requête, sans commentaire),
+  colonnes secrètes refusées et masquées. Les corrections de données restent des migrations.
 - **Inscription (sécurité, 2026-10-22)** : `POST /auth/register` = honeypot → `validate(registerSchema)` → jeton de
   formulaire (`formTokenStore`) : **15 min**, lié à l'IP + navigateur, refusé moins de 15 s après sa délivrance
   (`FORM_TOKEN_TROP_RAPIDE` + `retryAfter`), consommé seulement s'il est accepté. Le formulaire le renouvelle toutes
@@ -111,6 +130,11 @@ pares-frontend/src/features/dashboard/
   `PUT /candidat/profil` applique les mêmes règles aux champs **modifiés** (anciens profils non conformes enregistrables).
   `security.middleware.js` bloque aussi les sondes d'injection de gabarit (`${…}`, `#{…}`, `{{…}}`, `<%=`) — compte
   `xalgotest77` (mailinator) d'août 2026. Les champs texte des routes multipart ne passent pas par ce middleware.
+  Les **champs de mot de passe** (`password`, `newPassword`, `confirmPassword`, `motDePasse`…) ne sont **pas analysés**
+  (2026-11-14) : un mot de passe fort comme `Kevin#{2026}` était pris pour une injection → IP bannie au 2e essai.
+  **Deux tentatives au plus, même en rafale** (2026-11-18) : compteur en mémoire (60 s, PARES = un seul processus PM2)
+  → la 3e requête simultanée reçoit 403 ; en base, compteur atomique et une seule alerte « IP bannie » par bannissement.
+  `audit_log.details` (LONGTEXT sous MariaDB) est relu comme objet par un getter du modèle `AuditLog`.
   `registerSchema` supprime tout champ non déclaré (`stripUnknown`) : un nouveau champ d'inscription doit y être ajouté
   (le genre et le récépissé étaient perdus ainsi jusqu'au 2026-11-02).
   **Captcha Cloudflare Turnstile** (2026-11-02) : lancé à l'envoi du formulaire, invisible sauf si Cloudflare demande une
@@ -132,6 +156,8 @@ pares-frontend/src/features/dashboard/
     `if (!(await this.confirmService.demander({ titre, message, detail?, confirmer?, danger? }))) return;`
     (`ConfirmService`, fenêtre `<app-confirm-dialog>` montée une seule fois dans `app.html`), placé **après** les
     contrôles du formulaire. Pas de `confirm()` du navigateur ni de fenêtre « Supprimer ? » maison.
+    Ordre d'affichage (2026-11-26) : confirmation `z-[10050]`, toasts `z-[10100]` ; toute fenêtre d'écran doit rester
+    **en dessous** (max. `z-[10000]`), sinon la confirmation s'ouvre derrière (cas de la fenêtre « Agent », `z-[9999]`).
     Non concernés : connexion, déconnexion, inscription, mot de passe oublié, notifications lues, consultation,
     filtres, exports et téléchargements.
   - **Après** l'action : `ToastService` (`succes`, `erreur`, `avertissement`, `info`), affiché par
@@ -195,12 +221,22 @@ pares-frontend/src/features/dashboard/
   - **Transfert** vers une autre direction (permission TRANSFERER) **sans approbation préalable**, dès En attente /
     **En traitement** et jusqu'à Accepté ; le statut est conservé (`transfererStage`, écran : `peutTransfererStatut`).
   - L'admin garde le raccourci : accepter directement avec la convention.
+  - **Retour « En traitement »** (2026-11-18, **ADMIN seul**, `PUT /stages/:id/annuler-approbation`) : une demande « En cours de
+    programmation » sans convention revient « En traitement » (date proposée et maître de stage effacés, candidat notifié, journal
+    `STAGE_APPROBATION_ANNULEE`) ; renouvellements exclus (ils ont leur « Annuler l'approbation »). Test : `stage.annulerApprobation.test.js`.
+  - **Suppression** (2026-11-11) : l'admin supprime une demande de stage **à tout statut** (bouton « Supprimer » du détail,
+    `DELETE /stages/:id`, suppression logique `del = 1`) ; la suite de sa chaîne (renouvellements issus de ce stage et leurs
+    lignes `renouvellement_stage`) est supprimée avec elle. Journal d'audit `STAGE_SUPPRIME`. Test : `stage.suppression.test.js`.
   - Notifications au candidat (in-app + push) à chaque étape ; **relance des agents** (`stageRelanceJob`) : demandes
     bloquées depuis 7 jours en traitement (approbateurs) ou en programmation (RH), au plus une fois par semaine,
     e-mail + push.
 - **Un stage n'est validé que lorsque sa convention est jointe.** Statut après convention :
   **ACCEPTE** si la date de début n'est pas arrivée, **EN_COURS** si elle l'est (`statutApresConvention`).
   Le job n'active (ACCEPTE → EN_COURS) **que les stages ayant une convention**.
+- **Numéro de convention** (2026-11-01, stage et renouvellement, même série) : `AA-MMNNN`, ex. `27-01001` = 1re convention des
+  stages commençant en janvier 2027 ; le compteur repart à 001 chaque mois (`compteur_convention`,
+  `attribuerNumeroConvention`). Attribué quand la convention est jointe, d'après la date de début du stage ; conservé si la
+  convention est remplacée ou si les dates changent ; jamais réutilisé. Les conventions d'avant la migration restent sans numéro.
 - Compteurs / statistiques / tableaux de bord : les **demandes** ne comptent que les stages racines
   (`stage_parent_idstage: null`) ; « en cours » compte tous les stagiaires réellement en stage (renouvellements inclus).
 - **Tableau de bord admin** (design Bento, 2026-10-31) : `dashboard.service.js` → `aTraiter` (tous les dossiers qui
@@ -209,12 +245,44 @@ pares-frontend/src/features/dashboard/
   jointe, y compris expirée ou terminée ; les demandes en attente ne comptent pas). Nouveau statut de stage → l'ajouter
   à `STATUTS_ACCEPTES` ou à `getRepartitionStages`. `/admin/stages?statut=…` ouvre la liste filtrée.
 
+## Règles métier : offres, aides, audiences (validées le 2026-11-05)
+
+- **Direction obligatoire au dépôt** : le candidat choisit la direction concernée (offres et aides comme les audiences ;
+  `direction_iddirection` requis dans `createOffreCandidatSchema` / `createAideCandidatSchema`, `directionChoisie`).
+  Le routage par défaut des offres (`settings.routage.agentDefautOffre`) n'est plus utilisé au dépôt.
+- **Soit on valide, soit on redirige** : avant de valider (offre / aide : Validée ou En traitement ; audience : Acceptée),
+  l'agent voit « Cette demande concerne-t-elle votre direction ? » (`shared/components/direction-concernee`).
+  Oui → la validation continue ; Non → il choisit la direction et la demande y est redirigée **sans être validée**.
+  La permission VALIDER suffit pour cette redirection (sinon TRANSFERER ; MODIFIER garde aussi la redirection des aides).
+- **Redirection seulement avant la décision** : offres et aides En attente / En traitement (En traitement repart
+  **En attente** pour la direction cible), audiences En attente. Validée, rejetée, acceptée, annulée : plus de redirection.
+  **Aide : retour au statut précédent** (2026-11-17, **ADMIN seul**, `PUT /aides/:id/statut-precedent`) : Validée / Rejetée →
+  En traitement → En attente, décision effacée (motif, rendez-vous), journal `AIDE_STATUT_PRECEDENT` ; sert à rouvrir la
+  redirection (bouton dans le détail admin, au-dessus de l'affectation). Test : `aide.statutPrecedent.test.js`.
+- Un agent ne valide, rejette ou redirige que les demandes de **ses directions** (`assertAgitSurDirection` ; admin et
+  lecture globale partout ; agent sans direction : aucune restriction, comme la liste).
+- Redirection tracée (`transferePar`, `transfereDate`, aussi sur `offres` depuis `migration_prod_demandes_sans_direction.sql`)
+  et notifiée : agents de la direction cible (e-mail + in-app) et candidat (in-app + push) — `onDemandeTransferee`.
+- Demandes déposées sans direction avant le 2026-11-05 : offres et aides → **CAB**, audiences → **DG**
+  (même migration, statut inchangé, `transferePar = 'Migration demandes sans direction'` pour le retour arrière).
+
 ## Règles métier : renouvellement (validées le 2026-10-14)
 
 - Le renouvellement est la **continuité / prolongation** de la demande de stage : nouveau stage (enfant,
   `stage_parent_idstage`) qui commence le lendemain de la fin du stage actuel.
-- Ouvert au candidat **une semaine** avant la fin (`DELAI_RENOUVELLEMENT_JOURS = 7`, candidat.service.js
-  + `peutRenouveler` dans candidat/stages/stages.ts). Stage déjà fini : autorisation admin de 7 jours.
+- Ouvert au candidat **deux semaines** avant la fin (`DELAI_RENOUVELLEMENT_JOURS = 14` depuis le 2026-11-26, avant 7 ;
+  candidat.service.js + `peutRenouveler` dans candidat/stages/stages.ts). Stage déjà fini : autorisation admin de 7 jours.
+  **Rappel au candidat** (`renouvellementRappelJob`, toutes les heures, envois de 8 h à 19 h) : notification in-app + push
+  `RAPPEL_RENOUVELLEMENT` dès l'ouverture puis **tous les deux jours** jusqu'au dernier jour, pour un stage EN_COURS
+  sans renouvellement demandé et sous la limite de 6 mois ; le dernier rappel (table `notifications`) évite les doublons.
+- **Un stage ne se renouvelle qu'une fois ; la suite de la chaîne part du dernier renouvellement** (2026-11-09),
+  dans la limite de 6 mois continus. Candidat : `dejaRenouvele` (un enfant existe) masque le bouton — `renouvellement`
+  décrit la demande **dont** le stage est issu (avant : il masquait le bouton sur la carte du renouvellement, donc
+  aucun 2ᵉ renouvellement possible). Admin : « Autoriser 7j » dans le détail d'un renouvellement terminé / expiré
+  (`stageNouveau.dejaRenouvele`, `stageNouveau.autorisationRenouvellement`) ; masqué sur un stage déjà renouvelé
+  (`chaine.dejaRenouvele`) et refusé par `autoriserRenouvellementStage`. Comme le 1er : bouton deux semaines avant la
+  fin du renouvellement, lettre seule, convention reprise du stage actuel (= celle du renouvellement précédent).
+  Test : `stage.renouvellementSuivant.test.js`.
 - **Direction** : reprise de la demande de stage d'origine (remonte la chaîne si besoin).
 - **Documents** : le candidat ne fournit que sa **lettre**. L'admin et l'agent voient la lettre + la
   **convention de la demande de stage** (`GET /stages/renouvellements/:id/convention-demande`).

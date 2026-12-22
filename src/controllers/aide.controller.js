@@ -31,6 +31,18 @@ const resolveAgentDirection = async (agentId) => {
   return agent?.direction_iddirection ? [agent.direction_iddirection] : [];
 };
 
+/**
+ * Un agent ne valide, rejette ou redirige que les demandes de ses directions (2026-11-05) ; l'admin et les rôles à
+ * lecture globale partout. Agent sans direction : comme pour la liste, aucune restriction.
+ */
+const assertAgitSurDirection = async (req, directionId) => {
+  if (await hasGlobalReadAccess(req.user)) return;
+  const directionIds = await resolveAgentDirection(req.user.agentId);
+  if (directionIds.length && !directionIds.includes(directionId)) {
+    throw new Error('Cette demande n\'appartient pas à votre direction');
+  }
+};
+
 // =====================================================
 // AIDES
 // =====================================================
@@ -87,6 +99,7 @@ const transfererAide = async (req, res) => {
     const aideId = parseInt(req.params.id);
     const { direction_iddirection } = req.body;
     if (!direction_iddirection) return error(res, 'La direction cible est requise', 400);
+    await assertAgitSurDirection(req, (await aideService.getAideById(aideId)).direction_iddirection);
     const aide = await aideService.transfererAide(
       aideId,
       direction_iddirection,
@@ -108,6 +121,29 @@ const transfererAide = async (req, res) => {
       ip: req.ip,
     });
     return success(res, aide, 'Aide transférée avec succès');
+  } catch (err) {
+    return error(res, err.message, 400);
+  }
+};
+
+/**
+ * Revenir au statut précédent (ADMIN) : Validée / Rejetée → En traitement → En attente
+ * PUT /api/aides/:id/statut-precedent
+ */
+const revenirStatutPrecedentAide = async (req, res) => {
+  try {
+    const aideId = parseInt(req.params.id);
+    const { aide, ancien, nouveau } = await aideService.revenirStatutPrecedentAide(aideId);
+    await auditService.log({
+      agentId:  req.user?.agentId,
+      agentNom: req.user?.username,
+      action:   'AIDE_STATUT_PRECEDENT',
+      module:   'AIDE',
+      entityId: aideId,
+      details:  { objet: `Aide — ${aide.titre || aide.typeAide || ''}`, ancienStatut: ancien, nouveauStatut: nouveau },
+      ip: req.ip,
+    });
+    return success(res, aide, 'La demande est revenue au statut précédent');
   } catch (err) {
     return error(res, err.message, 400);
   }
@@ -146,6 +182,8 @@ const getMesAides = async (req, res) => {
 const getAideById = async (req, res) => {
   try {
     const aide = await aideService.getAideById(req.params.id);
+    // Un candidat ne lit que ses propres demandes (authorizeCandidatOuModule)
+    if (req.candidatSeul && aide.candidats_idcandidats !== req.user.candidatId) return error(res, 'Aide non trouvée', 404);
     return success(res, aide, 'Aide récupérée avec succès');
   } catch (err) {
     return error(res, err.message, 404);
@@ -171,6 +209,7 @@ const updateAide = async (req, res) => {
  */
 const evaluateAide = async (req, res) => {
   try {
+    await assertAgitSurDirection(req, (await aideService.getAideById(req.params.id)).direction_iddirection);
     const aide = await aideService.evaluateAide(req.params.id, req.body);
     const statusAide = req.body.statusAide || req.body.statut;
     await auditService.log({
@@ -279,6 +318,7 @@ const getMesCandidatures = async (req, res) => {
 const getCandidatureById = async (req, res) => {
   try {
     const candidature = await aideService.getCandidatureById(req.params.id);
+    if (req.candidatSeul && candidature.candidats_idcandidats !== req.user.candidatId) return error(res, 'Candidature non trouvée', 404);
     return success(res, candidature, 'Candidature récupérée avec succès');
   } catch (err) {
     return error(res, err.message, 404);
@@ -438,6 +478,7 @@ module.exports = {
   deleteAide,
   getFichierAide,
   transfererAide,
+  revenirStatutPrecedentAide,
 
   // Candidatures
   createCandidatureAide,

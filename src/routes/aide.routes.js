@@ -4,7 +4,7 @@ const router = express.Router();
 const multer = require('multer');
 const aideController = require('../controllers/aide.controller');
 const validate = require('../middlewares/validate.middleware');
-const { authenticate, authorize, authorizeModule, authorizeAction } = require('../middlewares/auth.middleware');
+const { authenticate, authorize, authorizeModule, authorizeAction, authorizeAnyAction, authorizeCandidatOuModule } = require('../middlewares/auth.middleware');
 const { validatePdfFiles } = require('../middlewares/validateFiles.middleware');
 const {
   createAideCandidatSchema,
@@ -127,6 +127,7 @@ router.get(
 router.get(
   '/:id',
   authenticate,
+  authorizeCandidatOuModule('AIDE'),
   aideController.getAideById
 );
 
@@ -176,8 +177,20 @@ router.put(
 router.put(
   '/:id/transferer',
   authenticate,
-  authorizeAction('AIDE', 'MODIFIER'),
+  authorizeAnyAction('AIDE', ['TRANSFERER', 'MODIFIER', 'VALIDER']),
   aideController.transfererAide
+);
+
+/**
+ * @route   PUT /api/aides/:id/statut-precedent
+ * @desc    Revenir au statut précédent (Validée / Rejetée → En traitement → En attente), pour pouvoir la rediriger
+ * @access  Private — ADMIN uniquement
+ */
+router.put(
+  '/:id/statut-precedent',
+  authenticate,
+  authorize(['ADMIN']),
+  aideController.revenirStatutPrecedentAide
 );
 
 /**
@@ -234,6 +247,7 @@ router.get(
 router.get(
   '/candidatures/:id',
   authenticate,
+  authorizeCandidatOuModule('AIDE'),
   aideController.getCandidatureById
 );
 

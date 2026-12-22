@@ -211,7 +211,7 @@ const getMesStages = async (req, res) => {
  */
 const getStageById = async (req, res) => {
   try {
-    const stage = await stageService.getStageById(req.params.id, req.user);
+    const stage = await stageService.getStageById(req.params.id, await buildDocumentStageAccess(req.user));
     return success(res, stage, 'Stage récupéré avec succès');
   } catch (err) {
     return error(res, err.message, 404);
@@ -296,7 +296,7 @@ const downloadStageDocument = async (req, res) => {
     const document = await stageService.downloadStageDocument(
       req.params.id,
       req.params.type,
-      req.user
+      await buildDocumentStageAccess(req.user)
     );
 
     res.setHeader('Content-Type', 'application/pdf');
@@ -313,7 +313,7 @@ const downloadStageDocument = async (req, res) => {
  */
 const downloadConventionStage = async (req, res) => {
   try {
-    const document = await stageService.downloadConventionStage(req.params.id, req.user);
+    const document = await stageService.downloadConventionStage(req.params.id, await buildDocumentStageAccess(req.user));
 
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${sanitizeFilename(document.filename)}"`);
@@ -549,7 +549,7 @@ const getAllRapports = async (req, res) => {
  */
 const getRapportById = async (req, res) => {
   try {
-    const rapport = await stageService.getRapportById(req.params.id, req.user);
+    const rapport = await stageService.getRapportById(req.params.id, await buildDocumentStageAccess(req.user));
     return success(res, rapport, 'Rapport récupéré avec succès');
   } catch (err) {
     return error(res, err.message, 404);
@@ -603,7 +603,7 @@ const evaluateRapport = async (req, res) => {
  */
 const downloadRapport = async (req, res) => {
   try {
-    const document = await stageService.downloadRapport(req.params.id, req.user);
+    const document = await stageService.downloadRapport(req.params.id, await buildDocumentStageAccess(req.user));
     
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${sanitizeFilename(document.filename)}"`);
@@ -677,13 +677,15 @@ const buildDocumentStageAccess = async (user) => {
     ? user.roleIds
     : (user.roleId ? [user.roleId] : []);
   if (!roleIds.length) return null;
+  // STAGE ou RENOUVELLEMENT : un stage de renouvellement se consulte avec l'un ou l'autre module
   const hasModule = await Permission.count({
-    where: { role_idrole: { [Op.in]: roleIds }, module: 'STAGE', del: 0 },
+    where: { role_idrole: { [Op.in]: roleIds }, module: { [Op.in]: ['STAGE', 'RENOUVELLEMENT'] }, del: 0 },
   });
   if (!hasModule) return null;
 
   const agentContext = getAgentContext(user);
-  if (!agentContext.isSystemRole && await hasGlobalReadAccess(user, 'STAGE')) {
+  if (!agentContext.isSystemRole
+    && (await hasGlobalReadAccess(user, 'STAGE') || await hasGlobalReadAccess(user, 'RENOUVELLEMENT'))) {
     agentContext.isSystemRole = true;
   }
   return { agentContext };
@@ -1012,7 +1014,16 @@ const resoumettreStage = async (req, res) => {
  */
 const deleteStage = async (req, res) => {
   try {
-    const result = await stageService.deleteStage(req.params.id);
+    const result = await stageService.deleteStage(req.params.id, req.user.username || 'Admin');
+    await auditService.log({
+      agentId:  req.user.agentId,
+      agentNom: req.user.username,
+      action:   'STAGE_SUPPRIME',
+      module:   'STAGE',
+      entityId: parseInt(req.params.id),
+      details:  { objet: 'Suppression d\'une demande de stage', stagesSupprimes: result.stagesSupprimes },
+      ip: req.ip,
+    });
     return success(res, result, 'Stage supprimé avec succès');
   } catch (err) {
     return error(res, err.message, 400);
@@ -1130,6 +1141,28 @@ const approuverStage = async (req, res) => {
       ip: req.ip,
     });
     return success(res, stage, 'Stage approuvé avec succès');
+  } catch (err) {
+    return error(res, err.message, 400);
+  }
+};
+
+/**
+ * Ramener une demande « En cours de programmation » au statut « En traitement » (ADMIN)
+ * PUT /api/stages/:id/annuler-approbation
+ */
+const annulerApprobationStage = async (req, res) => {
+  try {
+    const stage = await stageService.annulerApprobationStage(parseInt(req.params.id));
+    await auditService.log({
+      agentId:  req.user.agentId,
+      agentNom: req.user.username,
+      action:   'STAGE_APPROBATION_ANNULEE',
+      module:   'STAGE',
+      entityId: parseInt(req.params.id),
+      details:  { objet: 'Demande de stage', ancienStatut: 'PROGRAMMATION_EN_COURS', nouveauStatut: 'EN_COURS_DE_TRAITEMENT' },
+      ip: req.ip,
+    });
+    return success(res, stage, 'La demande est revenue « En traitement »');
   } catch (err) {
     return error(res, err.message, 400);
   }
@@ -1358,6 +1391,7 @@ module.exports = {
 
   // Approbation
   approuverStage,
+  annulerApprobationStage,
 
   // Autorisation de renouvellement
   autoriserRenouvellement,

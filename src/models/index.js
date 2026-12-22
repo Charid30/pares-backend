@@ -39,6 +39,8 @@ const AutorisationRapportStage = require('./AutorisationRapportStage')(sequelize
 // Tables créées par migrations/migration_prod_profil_drh.sql
 const ProfilDrh = require('./ProfilDrh')(sequelize);
 const InterimDrh = require('./InterimDrh')(sequelize);
+// Table créée par migrations/migration_prod_numero_convention.sql
+const CompteurConvention = require('./CompteurConvention')(sequelize);
 
 // Module Offres
 const Offre = require('./Offre')(sequelize);
@@ -56,6 +58,8 @@ const AgentNotificationPref = require('./AgentNotificationPref')(sequelize);
 
 // Notifications in-app
 const Notification = require('./Notification')(sequelize);
+// Table créée par migrations/migration_prod_notification_diffusion.sql
+const NotificationDiffusion = require('./NotificationDiffusion')(sequelize);
 
 // Auth
 const PasswordResetToken = require('./PasswordResetToken')(sequelize);
@@ -549,6 +553,7 @@ module.exports = {
   AutorisationRapportStage,
   ProfilDrh,
   InterimDrh,
+  CompteurConvention,
   
   // Offres
   Offre,
@@ -566,6 +571,7 @@ module.exports = {
 
   // Notifications in-app
   Notification,
+  NotificationDiffusion,
   PushSubscription,
 
   // Auth

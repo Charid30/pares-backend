@@ -24,10 +24,23 @@ const agentDashboardRoutes = require('./agentDashboard.routes');
 const apiKeyRoutes = require('./apiKey.routes');
 const externalRoutes = require('./external.routes');
 const pushRoutes = require('./push.routes');
+const diffusionRoutes = require('./diffusion.routes');
 const adminDbExplorerRoutes = require('./admin-db-explorer.routes');
+const { authenticate, authorize } = require('../middlewares/auth.middleware');
+const { sequelize } = require('../models');
 const drhRoutes = require('./drh.routes');
 
 // Utiliser les routes
+// État du serveur et de la base, pour l'écran Paramètres (admin seulement : rien n'est exposé au public)
+router.get('/health', authenticate, authorize('ADMIN'), async (req, res) => {
+  try {
+    await sequelize.authenticate();
+    return res.json({ success: true, data: { api: 'OK', db: 'OK', uptime: Math.round(process.uptime()) } });
+  } catch (err) {
+    return res.status(503).json({ success: false, data: { api: 'OK', db: 'ERROR' }, message: 'Base de données injoignable' });
+  }
+});
+
 router.use('/auth', authRoutes);
 router.use('/stages', stageRoutes);
 router.use('/offres', offreRoutes);
@@ -43,6 +56,7 @@ router.use('/admin/directions', directionRoutes);
 router.use('/permissions', permissionRoutes);
 router.use('/admin/settings', settingsRoutes);
 router.use('/admin/audit', auditRoutes);
+router.use('/admin/notifications-diffusion', diffusionRoutes);
 router.use('/admin/security', securityRoutes);
 router.use('/notifications', notificationRoutes);
 router.use('/agent-dashboard', agentDashboardRoutes);

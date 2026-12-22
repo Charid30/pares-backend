@@ -23,7 +23,7 @@ const notifService = require('./notification.service');
 const { calculerDateFin, getDureeContinueCandidat, enrichirAvecChaine } = require('./stage.service');
 
 const DUREE_MAX_CONTINUE_MOIS = 6;   // Maximum 6 mois de stage continu
-const DELAI_RENOUVELLEMENT_JOURS = 7; // Renouvellement possible à partir d'une semaine avant la fin du stage
+const DELAI_RENOUVELLEMENT_JOURS = 14; // Renouvellement possible à partir de deux semaines avant la fin du stage (7 jours jusqu'au 2026-11-26)
 const REPOS_OBLIGATOIRE_MOIS = 1;    // 1 mois de repos minimum après 6 mois
 
 // =====================================================
@@ -305,6 +305,22 @@ const uploadDocumentCandidat = async (candidatId, fileData) => {
  * Récupérer les demandes de stage du candidat
  * Met à jour automatiquement les statuts basés sur les dates effectives
  */
+/**
+ * Chiffres du profil candidat : ses demandes de stage (renouvellements non comptés, comme les tableaux de bord).
+ * Validée = convention jointe (même liste que dashboard.service) ; en attente = pas encore de décision.
+ */
+const STATS_VALIDEES = ['ACCEPTE', 'EN_COURS', 'SUSPENDU', 'EXPIRE', 'RAPPORT_SOUMIS', 'TERMINE'];
+const STATS_EN_ATTENTE = ['EN_ATTENTE', 'EN_COURS_DE_TRAITEMENT', 'PROGRAMMATION_EN_COURS'];
+const getStatsCandidat = async (candidatId) => {
+  const base = { candidats_idcandidats: candidatId, stage_parent_idstage: null, del: 0 };
+  const [totalCandidatures, candidaturesValidees, candidaturesEnAttente] = await Promise.all([
+    Stage.count({ where: base }),
+    Stage.count({ where: { ...base, statusStage: { [Op.in]: STATS_VALIDEES } } }),
+    Stage.count({ where: { ...base, statusStage: { [Op.in]: STATS_EN_ATTENTE } } }),
+  ]);
+  return { totalCandidatures, candidaturesValidees, candidaturesEnAttente };
+};
+
 const getMesDemandesStage = async (candidatId) => {
   const now = new Date();
 
@@ -472,6 +488,11 @@ const getMesDemandesStage = async (candidatId) => {
       })(),
     };
   });
+
+  // Stage déjà renouvelé (un renouvellement le prolonge, quel que soit son statut) : la suite de la
+  // chaîne se demande depuis ce renouvellement. Les renouvellements font partie de la même liste.
+  const parentsRenouveles = new Set(items.map(i => i.stage_parent_idstage).filter(Boolean));
+  for (const item of items) item.dejaRenouvele = parentsRenouveles.has(item.idstage);
 
   // Le renouvellement prolonge le stage initial : statut « PROLONGE » et durée totale (comme côté admin)
   await enrichirAvecChaine(items);
@@ -655,8 +676,8 @@ const soumettreDemandeStage = async (candidatId, data, files) => {
       };
       await emailService.sendDemandeStageRecueEmail(candidat, stageForEmail);
       console.log(`📧 Email de confirmation de demande envoyé à ${candidat.email}`);
-      // Notifier les agents ayant la permission STAGE
-      await notifService.onNouvelleDemandeStage(candidat, stageForEmail);
+      // Notifier les agents de la direction ayant la permission STAGE
+      await notifService.onNouvelleDemandeStage(candidat, { ...stageForEmail, direction_iddirection: stage.direction_iddirection });
     } catch (emailError) {
       console.error('❌ Erreur envoi email confirmation demande:', emailError);
     }
@@ -946,7 +967,7 @@ const getConventionPourRenouvellement = async (candidatId, stageId) => {
 
 /**
  * Demander le renouvellement d'un stage
- * Disponible uniquement une semaine avant la fin du stage
+ * Disponible à partir de deux semaines avant la fin du stage (DELAI_RENOUVELLEMENT_JOURS)
  * @param {number} candidatId
  * @param {number} stageId
  * @param {object} data - { dureeDemandee }
@@ -1253,6 +1274,9 @@ const getMesRenouvellements = async (candidatId) => {
 };
 
 module.exports = {
+  DELAI_RENOUVELLEMENT_JOURS,
+  DUREE_MAX_CONTINUE_MOIS,
+  getStatsCandidat,
   // Profil
   getProfilCandidat,
   updateProfilCandidat,

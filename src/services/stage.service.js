@@ -17,6 +17,7 @@ const { Op, literal } = require('sequelize');
 const emailService = require('./email.service');
 const notifService = require('./notification.service');
 const inappService = require('./inapp.service');
+const { attribuerNumeroConvention } = require('./numeroConvention.service');
 
 /**
  * Notification in-app + push au candidat, indépendante de l'e-mail : un échec SMTP ne doit pas
@@ -31,6 +32,9 @@ const notifierCandidat = (candidatId, type, titre, message) => {
 
 /** Dossier de rangement d'une convention : demande de stage ou renouvellement (stage enfant). */
 const dossierConvention = (stage) => (stage.stage_parent_idstage ? 'conventions/renouvellements' : 'conventions/stages');
+
+/** Date de début connue d'un stage, pour le numéro de convention (aujourd'hui s'il n'y en a aucune). */
+const dateDebutDuStage = (stage) => stage.dateDebutEffective || stage.dateDebutProposee || stage.dateDebutSouhaitee || null;
 
 // Avant la convention, une demande de stage peut encore être refusée
 const STATUTS_AVANT_CONVENTION = ['EN_ATTENTE', 'EN_COURS_DE_TRAITEMENT', 'PROGRAMMATION_EN_COURS'];
@@ -192,7 +196,7 @@ const createStage = async (candidatId, data, files) => {
         { label: 'Début souhaité', value: new Date(data.dateDebutSouhaitee).toLocaleDateString('fr-FR') },
       ], `${frontUrl}/dashboard/candidat/mes-stages`);
       // 2. Notification aux agents
-      await notifService.onNouvelleDemandeStage(candidat, data);
+      await notifService.onNouvelleDemandeStage(candidat, { ...data, direction_iddirection: stage.direction_iddirection });
     } catch (e) {
       console.error('❌ Email création stage:', e.message);
     }
@@ -435,7 +439,7 @@ const getInfosChaines = async (racines) => {
   const infos = new Map();
   const racineDe = new Map();
   for (const r of racines) {
-    infos.set(r.idstage, { dureeTotaleMois: r.dureeStage || 0, nbRenouvellements: 0, finProlongation: null, prolonge: false });
+    infos.set(r.idstage, { dureeTotaleMois: r.dureeStage || 0, nbRenouvellements: 0, finProlongation: null, prolonge: false, dejaRenouvele: false });
     racineDe.set(r.idstage, r.idstage);
   }
   let niveau = racines.map(r => r.idstage);
@@ -450,6 +454,8 @@ const getInfosChaines = async (racines) => {
       racineDe.set(e.idstage, racineId);
       niveau.push(e.idstage);
       const info = infos.get(racineId);
+      // Le stage racine a déjà un renouvellement (quel que soit son statut) : plus d'autorisation sur lui
+      if (e.stage_parent_idstage === racineId) info.dejaRenouvele = true;
       if (STATUTS_PROLONGATION.includes(e.statusStage)) info.prolonge = true;
       if (STATUTS_RENOUVELLEMENT_EFFECTUE.includes(e.statusStage)) {
         info.dureeTotaleMois += e.dureeStage || 0;
@@ -637,7 +643,7 @@ const getStagesByCandidat = async (candidatId) => {
  * @param {number} id
  * @param {object|null} user - req.user (pour vérification IDOR si CANDIDAT)
  */
-const getStageById = async (id, user = null) => {
+const getStageById = async (id, access) => {
   const stage = await Stage.findOne({
     where: { idstage: id, del: 0 },
     // Exclure les colonnes BLOB, on garde juste les filenames
@@ -715,10 +721,8 @@ const getStageById = async (id, user = null) => {
     throw new Error('Stage non trouvé');
   }
 
-  // IDOR : un candidat ne peut accéder qu'à ses propres stages
-  if (user && user.role === 'CANDIDAT' && stage.candidats_idcandidats !== user.candidatId) {
-    throw new Error('Stage non trouvé');
-  }
+  // Candidat : ses propres stages ; agent : les directions qu'il gère (buildDocumentStageAccess)
+  await assertLectureStage(access, stage, 'Stage non trouvé');
 
   const stageData = stage.toJSON();
 
@@ -827,6 +831,7 @@ const updateStatusStage = async (id, data, file = null, agentId = null, agentCon
       document_path: conventionPath,
       document_filename: file.originalname,
       document_size: file.size,
+      numeroConvention: await attribuerNumeroConvention(data.dateDebutEffective),
       dateEmission: data.dateDebutEffective,
       dateExpiration: data.dateFinEffective,
     });
@@ -1089,7 +1094,7 @@ const mergeStageDocuments = async (id, user = null) => {
 /**
  * Télécharger un document de stage (CV, CNIB, etc.)
  */
-const downloadStageDocument = async (id, documentType, user = null) => {
+const downloadStageDocument = async (id, documentType, access) => {
   const stage = await Stage.findOne({
     where: { idstage: id, del: 0 },
   });
@@ -1098,10 +1103,8 @@ const downloadStageDocument = async (id, documentType, user = null) => {
     throw new Error('Stage non trouvé');
   }
 
-  // IDOR : un candidat ne peut télécharger que ses propres documents
-  if (user && user.role === 'CANDIDAT' && stage.candidats_idcandidats !== user.candidatId) {
-    throw new Error('Stage non trouvé');
-  }
+  // Pièces du dossier (CNIB, casier judiciaire…) : même règle que la fiche du stage
+  await assertLectureStage(access, stage, 'Stage non trouvé');
   
   const validTypes = ['cv', 'cnib', 'casierJudiciaire', 'lettreMotivation', 'lettreRecommandation', 'dernierDiplome'];
   if (!validTypes.includes(documentType)) {
@@ -1161,6 +1164,7 @@ const remplacerConventionStage = async (stageId, agentId, file, agentContext = n
     document_path: nouveauPath,
     document_filename: file.originalname,
     document_size: file.size,
+    numeroConvention: await attribuerNumeroConvention(dateDebutDuStage(stage)),
     dateEmission: new Date(),
   });
   return doc;
@@ -1169,14 +1173,9 @@ const remplacerConventionStage = async (stageId, agentId, file, agentContext = n
 /**
  * Telecharger la convention de stage (depuis document_stage)
  */
-const downloadConventionStage = async (stageId, user = null) => {
-  // IDOR : vérifier ownership avant de servir le document
-  if (user && user.role === 'CANDIDAT') {
-    const stage = await Stage.findOne({ where: { idstage: stageId, del: 0 }, attributes: ['candidats_idcandidats'] });
-    if (!stage || stage.candidats_idcandidats !== user.candidatId) {
-      throw new Error('Convention de stage non trouvée');
-    }
-  }
+const downloadConventionStage = async (stageId, access) => {
+  const stage = await Stage.findOne({ where: { idstage: stageId, del: 0 }, attributes: ['candidats_idcandidats', 'direction_iddirection'] });
+  await assertLectureStage(access, stage, 'Convention de stage non trouvée');
 
   const convention = await DocumentStage.findOne({
     where: {
@@ -1323,7 +1322,7 @@ const getAllRenouvellements = async (filters = {}, agentContext = null) => {
           as: 'documents',
           where: { typeDocument: 'CONVENTION', del: 0 },
           required: false,
-          attributes: ['document_filename'],
+          attributes: ['document_filename', 'numeroConvention'],
         }],
       },
     ],
@@ -1374,10 +1373,32 @@ const getAllRenouvellements = async (filters = {}, agentContext = null) => {
     compter('REJETE'),
   ]);
 
+  // Renouvellement suivant de la chaîne : le nouveau stage a-t-il déjà été renouvelé, et une
+  // autorisation de renouvellement (stage fini, 7 jours) est-elle active dessus ?
+  const idsNouveaux = rows.map(r => r.stageNouveau?.idstage).filter(Boolean);
+  const [enfants, autorisations] = idsNouveaux.length ? await Promise.all([
+    Stage.findAll({
+      where: { stage_parent_idstage: { [Op.in]: idsNouveaux }, del: 0 },
+      attributes: ['stage_parent_idstage'],
+      raw: true,
+    }),
+    AutorisationRenouvellementStage.findAll({
+      where: { stage_idstage: { [Op.in]: idsNouveaux }, del: 0, usedAt: null, expiresAt: { [Op.gt]: new Date() } },
+      attributes: ['id', 'stage_idstage', 'expiresAt'],
+      raw: true,
+    }),
+  ]) : [[], []];
+  const dejaRenouveles = new Set(enfants.map(e => e.stage_parent_idstage));
+  const autorisationPar = new Map(autorisations.map(a => [a.stage_idstage, { id: a.id, expiresAt: a.expiresAt }]));
+
   // peutAgir : l'agent peut-il agir sur ce renouvellement (même règle que getAllStages)
   const items = rows.map((r) => {
     const json = r.toJSON();
     json.peutAgir = calculerPeutAgir(json.stageNouveau?.direction_iddirection, { agentContext, agentDirectionIds });
+    if (json.stageNouveau) {
+      json.stageNouveau.dejaRenouvele = dejaRenouveles.has(json.stageNouveau.idstage);
+      json.stageNouveau.autorisationRenouvellement = autorisationPar.get(json.stageNouveau.idstage) || null;
+    }
     return json;
   });
 
@@ -1725,6 +1746,7 @@ const evaluateRenouvellement = async (id, data, agentContext = null, file = null
           document_path: conventionPath,
           document_filename: file.originalname,
           document_size: file.size,
+          numeroConvention: await attribuerNumeroConvention(dateDebutEffectiveNouveau || dateDebutDuStage(renouvellement.stageNouveau), transaction),
           dateEmission: dateDebutEffectiveNouveau || new Date().toISOString().split('T')[0],
           dateExpiration: dateFinEffectiveNouveau,
         }, { transaction });
@@ -1895,7 +1917,7 @@ const getAllRapports = async (filters = {}) => {
 /**
  * Obtenir un rapport par ID
  */
-const getRapportById = async (id, user = null) => {
+const getRapportById = async (id, access) => {
   const rapport = await RapportStage.findOne({
     where: { idrapport: id, del: 0 },
     include: [
@@ -1916,13 +1938,7 @@ const getRapportById = async (id, user = null) => {
     throw new Error('Rapport non trouvé');
   }
 
-  // IDOR : un candidat ne peut voir que ses propres rapports
-  if (user && user.role === 'CANDIDAT') {
-    const ownerId = rapport.stage?.candidats_idcandidats;
-    if (ownerId !== user.candidatId) {
-      throw new Error('Rapport non trouvé');
-    }
-  }
+  await assertLectureStage(access, rapport.stage, 'Rapport non trouvé');
 
   return rapport;
 };
@@ -1993,20 +2009,17 @@ const evaluateRapport = async (id, data, evaluePar, agentContext = null) => {
 /**
  * Télécharger le PDF d'un rapport
  */
-const downloadRapport = async (id, user = null) => {
+const downloadRapport = async (id, access) => {
   const rapport = await RapportStage.findOne({
     where: { idrapport: id, del: 0 },
-    include: [{ model: Stage, as: 'stage', attributes: ['candidats_idcandidats'] }],
+    include: [{ model: Stage, as: 'stage', attributes: ['candidats_idcandidats', 'direction_iddirection'] }],
   });
 
   if (!rapport) {
     throw new Error('Rapport non trouvé');
   }
 
-  // IDOR : un candidat ne peut télécharger que son propre rapport
-  if (user && user.role === 'CANDIDAT' && rapport.stage?.candidats_idcandidats !== user.candidatId) {
-    throw new Error('Rapport non trouvé');
-  }
+  await assertLectureStage(access, rapport.stage, 'Rapport non trouvé');
   
   return {
     buffer: fileStorage.readFile(rapport.rapportPdf_path, rapport.rapportPdf),
@@ -2090,6 +2103,7 @@ const createDocumentStage = async (agentId, data, file, agentContext = null) => 
     document_filename: file.originalname,
     document_size: file.size,
     numeroAttestation: data.numeroAttestation || null,
+    numeroConvention: data.typeDocument === 'CONVENTION' ? await attribuerNumeroConvention(dateDebutDuStage(stage)) : null,
     emetteurNom: data.emetteurNom || null,
     emetteurFonction: data.emetteurFonction || null,
     dateEmission: data.dateEmission,
@@ -2143,6 +2157,19 @@ const createDocumentStage = async (agentId, data, file, agentContext = null) => 
  * @param {{ candidatId?: number|null, agentContext?: { agentId?: number, isSystemRole?: boolean } }} access
  * @param {{ candidats_idcandidats: number, direction_iddirection: number }|null} stage
  */
+/**
+ * Lecture d'un stage et de ses pièces : même règle que les documents (assertCanReadDocumentStage), avec le message
+ * propre à chaque route. Avant le 2026-11-05, seul le candidat était contrôlé : tout agent, de toute direction et
+ * même sans permission STAGE, ouvrait les dossiers (CNIB, casier judiciaire…) en changeant le numéro.
+ */
+const assertLectureStage = async (access, stage, message) => {
+  try {
+    await assertCanReadDocumentStage(access, stage);
+  } catch (_) {
+    throw new Error(message);
+  }
+};
+
 const assertCanReadDocumentStage = async (access, stage) => {
   if (!access || !stage) throw new Error('Document non trouvé');
 
@@ -2630,6 +2657,17 @@ const transfererStage = async (stageId, newDirectionId, agentContext) => {
     service_idservice: null,
     lastmodifiedDate: new Date(),
   });
+
+  // Prévenir la nouvelle direction — en arrière-plan, ne doit pas faire attendre la réponse HTTP
+  (async () => {
+    try {
+      const candidat = await Candidat.findByPk(stage.candidats_idcandidats, { attributes: ['nom', 'prenom'] });
+      if (candidat) await notifService.onStageTransfere(candidat, stage, directionExists);
+    } catch (e) {
+      console.error('❌ Notification transfert stage:', e.message);
+    }
+  })();
+
   return stage.reload();
 };
 
@@ -2637,11 +2675,33 @@ const transfererStage = async (stageId, newDirectionId, agentContext) => {
  * Supprimer un stage (soft delete : del = 1)
  * Requiert permission SUPPRIMER sur STAGE
  */
-const deleteStage = async (stageId) => {
+const deleteStage = async (stageId, auteur = 'Admin') => {
   const stage = await Stage.findOne({ where: { idstage: stageId, del: 0 } });
   if (!stage) throw new Error('Stage non trouvé');
-  await stage.update({ del: 1 });
-  return { deleted: true };
+
+  // Possible à tout statut. Les renouvellements issus de ce stage (toute la suite de la chaîne)
+  // sont supprimés avec lui : sans leur stage d'origine, ils seraient orphelins.
+  const ids = [stage.idstage];
+  for (let niveau = [stage.idstage]; niveau.length;) {
+    const enfants = await Stage.findAll({
+      where: { stage_parent_idstage: { [Op.in]: niveau }, del: 0 },
+      attributes: ['idstage'],
+      raw: true,
+    });
+    niveau = enfants.map(e => e.idstage).filter(id => !ids.includes(id));
+    ids.push(...niveau);
+  }
+
+  await sequelize.transaction(async (transaction) => {
+    await Stage.update({ del: 1 }, { where: { idstage: { [Op.in]: ids } }, transaction });
+    // La demande de renouvellement qui a créé ce stage (et celles de la suite) : supprimées aussi,
+    // ce qui rend de nouveau possible le renouvellement du stage précédent.
+    await RenouvellementStage.update(
+      { del: 1, deletedBy: auteur, deletedDate: new Date() },
+      { where: { stage_nouveau_idstage: { [Op.in]: ids }, del: 0 }, transaction },
+    );
+  });
+  return { deleted: true, stagesSupprimes: ids.length };
 };
 
 /**
@@ -2722,6 +2782,36 @@ const approuverStage = async (stageId, agentUsername, agentContext = null, dateD
 
   notifierCandidat(stage.candidats_idcandidats, 'STAGE_APPROUVE', 'Demande de stage approuvée ✓',
     `Votre demande de stage (${stage.domaineStage}) est approuvée : elle est en cours de programmation.`);
+
+  return stage.reload();
+};
+
+/**
+ * Ramener une demande « En cours de programmation » au statut « En traitement » (ADMIN seul, 2026-11-17) :
+ * l'approbation est annulée (date proposée et maître de stage effacés) ; la demande peut être de nouveau
+ * approuvée, rejetée ou transférée. Une demande de renouvellement passe par « Annuler l'approbation » du renouvellement.
+ */
+const annulerApprobationStage = async (stageId) => {
+  const stage = await Stage.findOne({ where: { idstage: stageId, del: 0 } });
+  if (!stage) throw new Error('Stage non trouvé');
+  if (stage.stage_parent_idstage) {
+    throw new Error('Pour un renouvellement, utilisez « Annuler l\'approbation » dans l\'écran Renouvellements');
+  }
+  if (stage.statusStage !== 'PROGRAMMATION_EN_COURS') {
+    throw new Error(`Seule une demande « En cours de programmation » peut revenir « En traitement » (statut actuel : ${stage.statusStage})`);
+  }
+  const convention = await DocumentStage.count({ where: { stage_idstage: stageId, typeDocument: 'CONVENTION', del: 0 } });
+  if (convention) throw new Error('Une convention est déjà jointe à cette demande : elle ne peut plus revenir « En traitement »');
+
+  await stage.update({
+    statusStage: 'EN_COURS_DE_TRAITEMENT',
+    dateDebutProposee: null,
+    nomMaitreStage: null,
+    lastmodifiedDate: new Date(),
+  });
+
+  notifierCandidat(stage.candidats_idcandidats, 'STAGE_EN_TRAITEMENT', 'Demande de stage de nouveau en traitement',
+    `Votre demande de stage (${stage.domaineStage}) est de nouveau en cours de traitement.`);
 
   return stage.reload();
 };
@@ -2951,6 +3041,12 @@ const autoriserRenouvellementStage = async (stageId, agentId) => {
     throw new Error('L\'autorisation de renouvellement n\'est possible que pour un stage terminé ou expiré');
   }
 
+  // Un stage ne se renouvelle qu'une fois : la suite de la chaîne part du dernier renouvellement
+  const dejaRenouvele = await Stage.findOne({ where: { stage_parent_idstage: stageId, del: 0 }, attributes: ['idstage'] });
+  if (dejaRenouvele) {
+    throw new Error('Ce stage a déjà un renouvellement : accordez l\'autorisation sur le dernier renouvellement (écran Renouvellements).');
+  }
+
   // Marquer toute autorisation précédente comme supprimée (del=1) avant d'en créer une nouvelle
   await AutorisationRenouvellementStage.update(
     { del: 1 },
@@ -3103,6 +3199,7 @@ module.exports = {
 
   // Approbation de stage
   approuverStage,
+  annulerApprobationStage,
 
   // Demandes de modification
   createDemandeModification,
