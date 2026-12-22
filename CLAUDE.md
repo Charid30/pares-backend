@@ -70,6 +70,12 @@ de l'application en place, `npm install`, redémarrage des services. En cas de d
   (tous ou ceux de directions choisies), tout le monde. Cloche (type `ANNONCE`, `bulkCreate`) **et** push en arrière-plan
   (`pushService.envoyerPushEnMasse`) ; historique `notification_diffusion` (`migration_prod_notification_diffusion.sql`)
   avec le bilan des push ; journal d'audit `NOTIFICATION_DIFFUSEE`. `diffusion.service.js`.
+- **Relance du backend sur le serveur** (2026-12-22) : `scripts\relancer-portail.ps1` (PowerShell administrateur) — démarre
+  MySQL / Apache s'ils sont arrêtés, **attend MySQL**, vérifie que le portail **répond** sur son port et ne relance
+  (`pm2 startOrRestart ecosystem.deploy.config.js`) que s'il ne répond pas (`-Forcer` : toujours ; `-Diagnostic` : rien), puis
+  `pm2 save` ; journal `logs\relance-portail.log`. `-InstallerTache` : tâche « PORTAIL SONABHY - relance au démarrage »
+  (1 min après le démarrage) et désactive l'ancienne « PM2 - relance au demarrage » (`pm2 resurrect` à 30 s, trop tôt pour MySQL).
+  `pm2 list` affiche **pid N/A et 0b** sous les Windows sans `wmic` même quand l'application tourne : se fier au port, pas au pid.
 - **Jobs** : `setInterval` dans `src/jobs/` (ex. `stageStatusJob.js`, toutes les heures).
 
 ```
