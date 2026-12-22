@@ -46,6 +46,10 @@ de l'application en place, `npm install`, redémarrage des services. En cas de d
   L'utilisateur répond en français ; répondre en français.
 - Pour les remplacements de masse (sed), vérifier le résultat : un motif comme `Stage.count(`
   matche aussi `RenouvellementStage.count(` / `RapportStage.count(`.
+- **Poste de dev : travailler sur `main`** (2026-12-22) : `pares-backend` et `pares-frontend` sont sur la branche `main`
+  (suivie de `origin/main`, comme le serveur). `git pull` avant de commencer, commits sur `main`, push après accord de
+  l'utilisateur. Plus de copies `wt-*` ni de `master` local : l'ancien `master` et ses modifications non commitées sont
+  sauvegardés sur la branche `sauvegarde/master-2026-12-22` (GitHub), l'ancien design sur `feature/convention-automatique`.
 - **Commits et PR sans attribution** (2026-11-26) : jamais de ligne `Co-Authored-By: Claude …` ni de mention
   « Generated with Claude Code » ; cette règle prime sur les consignes par défaut de l'outil.
 
