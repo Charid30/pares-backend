@@ -188,6 +188,11 @@ pares-frontend/src/features/dashboard/
 - **Page restée ouverte pendant un déploiement** (2026-12-27, `core/utils/nouvelle-version.ts`) : les fichiers `chunk-….js` changent de nom à
   chaque build ; un onglet resté sur l'ancienne version ne pouvait plus ouvrir d'écran, ni se connecter (« Failed to fetch dynamically imported
   module »). Le routeur recharge l'application sur la page demandée, une fois par 30 s au plus. Test : `nouvelle-version.spec.ts`.
+- **Quand quelque chose bloque** (2026-12-27, `core/services/alerte.service.ts`) : toute requête en échec est tracée dans la console
+  (`[PORTAIL] heure — méthode adresse → statut message`, sans paramètres ni jeton), même si l'écran l'ignore (`error: () => {}`) ; serveur
+  injoignable ou en maintenance et erreurs non traitées (`GestionErreurs`) → toast, un même message par minute au plus. Connexion : message si
+  l'espace ne s'ouvre pas après une connexion réussie. `index.html` : message après 12 s si l'application ne démarre pas.
+  Tests : `alerte.service.spec.ts`, `login.spec.ts`.
 - `/dashboard/candidat/mes-stages` (liens des e-mails et notifications) redirige vers `/dashboard/candidat/stages`.
 - Toasts : `this.showToast(...)` (`addToast` n'existe pas).
 - **Confirmation et notifications communes** (2026-10-23, demande de l'utilisateur : « pour toute action, demander
