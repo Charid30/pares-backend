@@ -177,6 +177,11 @@ pares-frontend/src/features/dashboard/
 - **Un profil = une interface** : `espaceGuard` (core/guards) sur `/admin`, `/dashboard/agent` et `/dashboard/candidat` ;
   un utilisateur qui ouvre l'espace d'un autre profil est renvoyé vers le sien (`AuthService.getDashboardRoute()` :
   ADMIN > CANDIDAT > agent, même règle qu'à la connexion). Les admins ayant aussi un profil agent restent dans l'admin.
+- **Écrans « Agents » et « Services » de l'espace agent** (2026-12-27) = les écrans de l'admin (`admin/utilisateurs/utilisateurs-list`,
+  `admin/services/services-list`), chargés par les deux espaces : chaque action s'affiche selon la permission AGENTS / SERVICES
+  (CREER, MODIFIER, SUPPRIMER). Une seule version à maintenir. **Un compte administrateur n'est géré que par un administrateur** et lui
+  seul attribue le rôle ADMIN (`protegerAdministrateurs`, user.routes.js, 403 sinon).
+  Tests : `user.controller.protectionAdmin.test.js`, `utilisateurs-list.spec.ts`.
 - **Application installée (PWA)** (2026-12-27, `pwa-install-banner`) : aucun bandeau dans l'application (modes `standalone`,
   `window-controls-overlay`, `minimal-ui`) ; sur le site, bouton « Ouvrir » (ordinateur) par le lien `web+sonabhy:`
   (`protocol_handlers` du manifeste → route `/ouvrir-app`, `ouvrir-app-guard.ts`, pages internes seulement).

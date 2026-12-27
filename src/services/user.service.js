@@ -578,6 +578,28 @@ const changeAgentPassword = async (agentId, newPassword) => {
 };
 
 /**
+ * L'opération touche-t-elle un administrateur ? Vrai si l'agent visé a le rôle ADMIN (principal ou additionnel)
+ * ou si le rôle ADMIN fait partie des rôles à attribuer. Réservé aux administrateurs : sans ce contrôle, un agent
+ * ayant AGENTS / MODIFIER pouvait changer le mot de passe d'un admin ou s'attribuer le rôle ADMIN.
+ */
+const concerneAdministrateur = async ({ agentId, data }) => {
+  const admins = (await Role.findAll({ where: { accronyme: 'ADMIN' }, attributes: ['idrole'] })).map(r => r.idrole);
+  const roles = normalizeRoleInput(data || {});
+  if (roles && roles.all.some(id => admins.includes(id))) return true;
+  if (!agentId) return false;
+
+  const agent = await Agent.findOne({
+    where: { idagents: agentId },
+    include: [{
+      model: User, as: 'users', required: false,
+      include: [{ model: Role, as: 'additionalRoles', through: { attributes: [] } }],
+    }],
+  });
+  return (agent?.users || []).some(u =>
+    admins.includes(u.role_idrole) || (u.additionalRoles || []).some(r => admins.includes(r.idrole)));
+};
+
+/**
  * Statistiques des utilisateurs
  * Rôles dynamiques — on ne compte plus par rôle fixe, on compte par type global
  */
@@ -585,10 +607,12 @@ const getUserStats = async () => {
   const [
     totalUsers,
     totalAgents,
+    agentsDesactives,
     admins,
   ] = await Promise.all([
     User.count({ where: { del: 0 } }),
     Agent.count({ where: { del: 0 } }),
+    Agent.count({ where: { del: 0, actif: false } }),
     User.count({
       where: { del: 0 },
       include: [{
@@ -602,6 +626,8 @@ const getUserStats = async () => {
   return {
     totalUsers,
     totalAgents,
+    agentsActifs: totalAgents - agentsDesactives,
+    agentsDesactives,
     admins,
   };
 };
@@ -792,5 +818,6 @@ module.exports = {
   toggleAgentActif,
   changeAgentPassword,
   getUserStats,
+  concerneAdministrateur,
   getRecentEvents,
 };

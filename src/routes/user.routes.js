@@ -17,10 +17,10 @@ router.put('/agents/me/notifications',   authenticate, userController.updateMyNo
 router.get('/agents/me/recent-events',   authenticate, userController.getRecentEvents);
 router.get('/agents',                  authenticate, authorizeModule('AGENTS'), userController.getAgents);
 router.get('/agents/:id',              authenticate, authorizeModule('AGENTS'), userController.getAgentById);
-router.post('/agents',                 authenticate, authorizeAction('AGENTS', 'CREER'),     userController.createAgent);
-router.put('/agents/:id',              authenticate, authorizeAction('AGENTS', 'MODIFIER'),  userController.updateAgent);
-router.delete('/agents/:id',           authenticate, authorizeAction('AGENTS', 'SUPPRIMER'), userController.deleteAgent);
-router.put('/agents/:id/actif',        authenticate, authorizeAction('AGENTS', 'MODIFIER'),  userController.toggleAgentActif);
-router.post('/agents/:id/change-password', authenticate, authorizeAction('AGENTS', 'MODIFIER'), userController.changePassword);
+router.post('/agents',                 authenticate, authorizeAction('AGENTS', 'CREER'),     userController.protegerAdministrateurs, userController.createAgent);
+router.put('/agents/:id',              authenticate, authorizeAction('AGENTS', 'MODIFIER'),  userController.protegerAdministrateurs, userController.updateAgent);
+router.delete('/agents/:id',           authenticate, authorizeAction('AGENTS', 'SUPPRIMER'), userController.protegerAdministrateurs, userController.deleteAgent);
+router.put('/agents/:id/actif',        authenticate, authorizeAction('AGENTS', 'MODIFIER'),  userController.protegerAdministrateurs, userController.toggleAgentActif);
+router.post('/agents/:id/change-password', authenticate, authorizeAction('AGENTS', 'MODIFIER'), userController.protegerAdministrateurs, userController.changePassword);
 
 module.exports = router;

@@ -77,6 +77,23 @@ const getAgentById = async (req, res, next) => {
 };
 
 /**
+ * Middleware : seul un administrateur gère un compte administrateur ou attribue le rôle ADMIN
+ */
+const protegerAdministrateurs = async (req, res, next) => {
+  try {
+    const roles = req.user?.roles?.length ? req.user.roles : [req.user?.role];
+    if (roles.includes('ADMIN')) return next();
+    const agentId = req.params.id ? parseInt(req.params.id, 10) : null;
+    if (await userService.concerneAdministrateur({ agentId, data: req.body })) {
+      return error(res, 'Seul un administrateur peut gérer un compte administrateur ou attribuer ce rôle', 403);
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
  * Créer un nouvel agent
  */
 const createAgent = async (req, res, next) => {
@@ -274,6 +291,7 @@ const getRecentEvents = async (req, res, next) => {
 };
 
 module.exports = {
+  protegerAdministrateurs,
   getRoles,
   getServices,
   getDirections,
