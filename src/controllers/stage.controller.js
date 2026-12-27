@@ -350,12 +350,16 @@ const remplacerConventionStage = async (req, res) => {
 // =====================================================
 
 /**
- * Récupérer la liste des stages EN_COURS avec durée cumulée (suivi admin)
+ * Stages en cours ou suspendus avec durée cumulée : admin et rôles à lecture globale sur SUIVI_STAGE → tous ;
+ * agent → ceux de ses directions
  * GET /api/stages/suivi
  */
 const getStagesSuivi = async (req, res) => {
   try {
-    const stages = await stageService.getStagesSuivi(req.query);
+    const stages = await stageService.getStagesSuivi(req.query, {
+      agentId: req.user.agentId,
+      isSystemRole: await hasGlobalReadAccess(req.user, 'SUIVI_STAGE'),
+    });
     return success(res, stages, 'Suivi des stages récupéré avec succès');
   } catch (err) {
     return error(res, err.message, 500);

@@ -304,6 +304,19 @@ describe('getStagesSuivi (jours restants et durée cumulée)', () => {
     });
   });
 
+  test('un agent ne voit que ses directions, et tous leurs stages (pas seulement 10)', async () => {
+    const autre = await Direction.create({ nom: 'D2', accronyme: 'D2' });
+    for (let i = 0; i < 12; i++) await creerStage(direction, candidat.idcandidats);
+    await creerStage(autre, candidat.idcandidats);
+    const agent = await creerAgent(direction.iddirection);
+    const contexte = { agentId: agent.idagents, isSystemRole: false };
+
+    expect(await stageService.getStagesSuivi({}, contexte)).toMatchObject({ total: 12, totalPages: 1, items: { length: 12 } });
+    expect((await stageService.getStagesSuivi({}, RH)).total).toBe(13);
+    expect((await stageService.getStagesSuivi({}, { agentId: null, isSystemRole: false })).total).toBe(0);
+    expect(await stageService.getStagesSuivi({ limit: 5 }, contexte)).toMatchObject({ total: 12, totalPages: 3, items: { length: 5 } });
+  });
+
   test('après la reprise : fin reportée, jours de suspension hors de la durée cumulée', async () => {
     const stage = await creerStage(direction, candidat.idcandidats);
     const avant = await suivi();

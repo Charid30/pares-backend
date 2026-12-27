@@ -5,7 +5,7 @@
 //   3. pause après la fin du dernier stage (aucun renouvellement) avant toute nouvelle demande :
 //      3 mois si le candidat a atteint 6 mois dans le service de ce stage, sinon 2 mois.
 // Seuls comptent les stages ACCEPTÉS (convention jointe) : accepté, en cours, suspendu, expiré, rapport soumis, terminé —
-// renouvellements compris, selon leurs dates réelles. Fonctions pures (aucun accès à la base), testées dans
+// renouvellements compris, selon leurs dates réelles, SANS les jours de suspension (2026-12-27). Fonctions pures (aucun accès à la base), testées dans
 // __tests__/limitesStage.test.js ; le chargement des stages se fait dans candidat.service.js.
 
 const { calculerDateFin } = require('./stageCalculs.util');
@@ -39,6 +39,28 @@ const joursParAnnee = (debut, fin) => {
     res[annee] = joursEntre(d > debutAnnee ? d : debutAnnee, f < finAnnee ? f : finAnnee);
   }
   return res;
+};
+
+const decaler = (d, jours) => iso(new Date(versDate(d).getTime() + jours * JOUR_MS));
+
+/**
+ * Périodes réellement effectuées d'un stage, sans ses suspensions approuvées : la suspension va de sa date de début à la
+ * veille de la reprise. Tant que la reprise n'a pas eu lieu, la fin enregistrée n'est pas encore reportée : on la reporte ici.
+ * @param {{ debut: string, fin: string }} stage
+ * @param {Array<{ debut: string, reprise: string, reprisLe: any }>} suspensions
+ * @returns {Array<{ debut: string, fin: string }>}
+ */
+const retirerSuspensions = ({ debut, fin }, suspensions = []) => {
+  let finReelle = iso(versDate(fin));
+  let reste = iso(versDate(debut));
+  const periodes = [];
+  for (const s of [...suspensions].sort((a, b) => versDate(a.debut) - versDate(b.debut))) {
+    if (!s.reprisLe) finReelle = decaler(finReelle, joursEntre(s.debut, s.reprise) - 1);
+    periodes.push({ debut: reste, fin: decaler(s.debut, -1) });
+    reste = iso(versDate(s.reprise));
+  }
+  periodes.push({ debut: reste, fin: finReelle });
+  return periodes.filter(p => p.fin >= p.debut);
 };
 
 /** Mois de stage accepté du candidat dans un service. stages : [{ serviceId, debut, fin }] */
@@ -122,5 +144,5 @@ const verifierLimitesStage = ({ stages, serviceId, debut, dureeMois, verifierPau
 
 module.exports = {
   MAX_MOIS_PAR_SERVICE, MAX_MOIS_PAR_ANNEE, PAUSE_APRES_6_MOIS, PAUSE_SINON, STATUTS_STAGE_ACCEPTE,
-  joursEntre, versMois, joursParAnnee, joursAcceptesParAnnee, moisDansService, calculerPause, verifierLimitesStage,
+  joursEntre, versMois, retirerSuspensions, joursParAnnee, joursAcceptesParAnnee, moisDansService, calculerPause, verifierLimitesStage,
 };

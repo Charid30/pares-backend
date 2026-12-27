@@ -1,6 +1,6 @@
 // Limites de durée des stages (2026-11-27) : 6 mois par service à vie, 6 mois par année civile,
 // pause de 3 mois après 6 mois dans un service, sinon 2 mois.
-const { verifierLimitesStage, calculerPause, moisDansService, versMois, joursEntre } = require('../limitesStage.util');
+const { retirerSuspensions, verifierLimitesStage, calculerPause, moisDansService, versMois, joursEntre } = require('../limitesStage.util');
 
 const SEBD = 1;
 const RESEAU = 2;
@@ -95,5 +95,31 @@ describe('pause entre deux stages', () => {
   test('premier stage : aucune pause', () => {
     expect(calculerPause([]).dateMin).toBeNull();
     expect(() => verifierLimitesStage({ stages: [], serviceId: SEBD, debut: '2026-03-01', dureeMois: 6 })).not.toThrow();
+  });
+});
+
+describe('retirerSuspensions (jours de suspension hors des limites)', () => {
+  test('stage de 3 mois suspendu 1 mois puis repris : 3 mois comptés, il en reste 3', () => {
+    // 01/01 → 31/03 (90 jours), suspendu du 01/02 au 03/03 (30 jours) : fin reportée au 30/04
+    const periodes = retirerSuspensions({ debut: '2026-01-01', fin: '2026-04-30' },
+      [{ debut: '2026-02-01', reprise: '2026-03-03', reprisLe: new Date() }]);
+    expect(periodes).toEqual([{ debut: '2026-01-01', fin: '2026-01-31' }, { debut: '2026-03-03', fin: '2026-04-30' }]);
+    const stages = periodes.map(p => ({ serviceId: 1, ...p }));
+    expect(moisDansService(stages, 1)).toBe(3);
+    const demande = { stages, serviceId: 1, debut: '2026-05-01', verifierPause: false };
+    expect(() => verifierLimitesStage({ ...demande, dureeMois: 3 })).not.toThrow();
+    expect(() => verifierLimitesStage({ ...demande, dureeMois: 4 })).toThrow('il vous reste 3 mois');
+  });
+
+  test('suspension pas encore reprise : la fin est reportée dans le calcul', () => {
+    expect(retirerSuspensions({ debut: '2026-01-01', fin: '2026-03-31' },
+      [{ debut: '2026-02-01', reprise: '2026-03-03', reprisLe: null }]))
+      .toEqual([{ debut: '2026-01-01', fin: '2026-01-31' }, { debut: '2026-03-03', fin: '2026-04-30' }]);
+  });
+
+  test('sans suspension, ou suspendu dès le premier jour', () => {
+    expect(retirerSuspensions({ debut: '2026-01-01', fin: '2026-01-31' })).toEqual([{ debut: '2026-01-01', fin: '2026-01-31' }]);
+    expect(retirerSuspensions({ debut: '2026-01-01', fin: '2026-02-10' },
+      [{ debut: '2026-01-01', reprise: '2026-01-11', reprisLe: new Date() }])).toEqual([{ debut: '2026-01-11', fin: '2026-02-10' }]);
   });
 });

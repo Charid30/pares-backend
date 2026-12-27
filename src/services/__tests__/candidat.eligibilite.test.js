@@ -4,7 +4,7 @@ jest.mock('../notification.service');
 
 const { resetDb } = require('../../__tests__/helpers/testDb');
 const { creerCandidat } = require('../../__tests__/helpers/fixtures');
-const { Direction, Service, Stage } = require('../../models');
+const { Direction, Service, Stage, DemandeModificationStage } = require('../../models');
 const { getEligibiliteNouvelleDemande } = require('../candidat.service');
 
 let candidat, direction, sebd;
@@ -53,4 +53,20 @@ test('stage en cours : bloqué pour stage actif', async () => {
   const e = await getEligibiliteNouvelleDemande(candidat.idcandidats, new Date('2026-12-04T10:00:00'));
   expect(e).toMatchObject({ peutDeposer: false, raison: 'STAGE_ACTIF' });
   expect(e.message).toContain('stage en cours');
+});
+
+test('les jours de suspension ne comptent pas dans les mois de l\'année ni du service', async () => {
+  // 01/01 → 30/04, suspendu 30 jours : fin reportée au 30/05, 4 mois faits et non 5
+  const stage = await creerStage('2026-01-01', '2026-05-30');
+  const maintenant = new Date('2026-12-04T10:00:00');
+  expect((await getEligibiliteNouvelleDemande(candidat.idcandidats, maintenant)).anneeEnCours.moisFaits).toBe(5);
+  const d = await DemandeModificationStage.create({
+    stage_idstage: stage.idstage, candidat_id: candidat.idcandidats, type: 'SUSPENSION', motif: 'Santé', status: 'APPROUVEE',
+    dateDebutRetenue: '2026-02-01', dateRepriseRetenue: '2026-03-03', appliqueeLe: new Date(), repriseLe: new Date(),
+    dateFinAvantSuspension: '2026-04-30',
+  });
+  expect((await getEligibiliteNouvelleDemande(candidat.idcandidats, maintenant)).anneeEnCours.moisFaits).toBe(4);
+  // Ancienne suspension sans date de reprise : ignorée, sans erreur
+  await d.update({ dateRepriseRetenue: null, repriseLe: null });
+  expect((await getEligibiliteNouvelleDemande(candidat.idcandidats, maintenant)).anneeEnCours.moisFaits).toBe(5);
 });

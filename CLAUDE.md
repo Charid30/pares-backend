@@ -398,7 +398,9 @@ pares-frontend/src/features/dashboard/
   empêche la reprise.
 - **Suivi des stages** (`getStagesSuivi`, admin et agent) : un stage SUSPENDU y reste, décompte arrêté (`joursRestants` = jours à
   faire à la reprise) et fin reportée (`dateFinPrevue`) ; après la reprise, les jours de suspension (`joursSuspendus`) ne comptent
-  pas dans la durée cumulée. Les limites de 6 mois (`limitesStage.util.js`) comptent encore les dates réelles, suspension comprise.
+  pas dans la durée cumulée. Un agent n'y voit que **ses directions** ; tout pour l'admin et les rôles à lecture globale sur SUIVI_STAGE.
+- **Limites de 6 mois** (validé le 2026-12-27) : les jours de suspension ne comptent ni par service ni par année
+  (`retirerSuspensions`, `chargerStagesAcceptes`) ; la pause part de la fin reportée. Anciennes suspensions sans date de reprise : ignorées.
 - Notifications : nouvelle demande → agents RH (e-mail + in-app/push) et direction (in-app) ; décision → candidat (e-mail + in-app/push)
   et direction ; suspension effective et reprise → candidat. Journal `DEMANDE_MODIF_APPROUVEE` / `_REJETEE` avec les dates retenues.
 - Tant qu'une suspension approuvée n'a pas repris (ou après une annulation approuvée) : ni nouvelle suspension, ni renouvellement

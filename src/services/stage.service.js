@@ -2534,12 +2534,17 @@ const getSuspensionsParStage = async (stageIds) => {
  * Récupère tous les stages EN_COURS ou SUSPENDU avec leur durée cumulée (suivi admin et agent).
  * Suspension : le décompte s'arrête (jours qu'il restera à faire à la reprise) et la fin prévue est reportée ;
  * les jours de suspension ne comptent pas dans la durée cumulée.
+ * Un agent ne voit que ses directions (aucune direction : aucun stage). Sans `limit` : tous les stages.
  */
-const getStagesSuivi = async (filters = {}) => {
+const getStagesSuivi = async (filters = {}, agentContext = null) => {
   const where = {
     statusStage: { [Op.in]: ['EN_COURS', 'SUSPENDU'] },
     del: 0,
   };
+  if (agentContext && !agentContext.isSystemRole) {
+    const directionIds = agentContext.agentId ? await resolveAgentDirectionIds(agentContext.agentId) : [];
+    where.direction_iddirection = { [Op.in]: directionIds.length ? directionIds : [-1] };
+  }
 
   const candidatWhere = filters.search ? {
     [Op.or]: [
@@ -2683,8 +2688,8 @@ const getStagesSuivi = async (filters = {}) => {
 
   // Pagination
   const page = parseInt(filters.page) || 1;
-  const limit = parseInt(filters.limit) || 10;
   const total = allItems.length;
+  const limit = parseInt(filters.limit) || total || 1;
   const totalPages = Math.ceil(total / limit) || 1;
   const offset = (page - 1) * limit;
   const items = allItems.slice(offset, offset + limit);

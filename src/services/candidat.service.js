@@ -24,7 +24,7 @@ const notifService = require('./notification.service');
 const { calculerDateFin, enrichirAvecChaine } = require('./stage.service');
 const autorisationDemande = require('./autorisationDemande.service');
 const {
-  verifierLimitesStage, calculerPause, moisDansService, joursAcceptesParAnnee, versMois,
+  verifierLimitesStage, calculerPause, moisDansService, joursAcceptesParAnnee, versMois, retirerSuspensions,
   MAX_MOIS_PAR_SERVICE, MAX_MOIS_PAR_ANNEE, STATUTS_STAGE_ACCEPTE,
 } = require('../utils/limitesStage.util');
 
@@ -728,7 +728,8 @@ const soumettreDemandeStage = async (candidatId, data, files) => {
 
 /**
  * Stages acceptés du candidat (convention jointe), au format attendu par limitesStage.util :
- * [{ serviceId, debut, fin }]. Un renouvellement sans service reprend celui de son stage d'origine.
+ * [{ serviceId, debut, fin }]. Un renouvellement sans service reprend celui de son stage d'origine. Un stage suspendu
+ * donne une période avant et une après la suspension : les jours de suspension ne comptent dans aucune limite.
  * @param {number} candidatId
  * @param {{ transaction?: object }} [options]
  */
@@ -744,13 +745,27 @@ const chargerStagesAcceptes = async (candidatId, { transaction } = {}) => {
     for (let i = 0; x && !x.service_idservice && x.stage_parent_idstage && i < 20; i++) x = parId.get(x.stage_parent_idstage);
     return x?.service_idservice || null;
   };
-  return tous
-    .filter(s => STATUTS_STAGE_ACCEPTE.includes(s.statusStage) && s.dateDebutEffective)
-    .map(s => ({
-      serviceId: serviceDe(s),
+  const acceptes = tous.filter(s => STATUTS_STAGE_ACCEPTE.includes(s.statusStage) && s.dateDebutEffective);
+  const suspensions = acceptes.length
+    ? (await DemandeModificationStage.findAll({
+        where: { stage_idstage: { [Op.in]: acceptes.map(s => s.idstage) }, del: 0, status: 'APPROUVEE', type: 'SUSPENSION' },
+        transaction,
+      }))
+        // Ignorées : anciennes suspensions sans dates, suspensions devenues sans objet (stage fini avant leur début)
+        .filter(d => d.dateDebutRetenue && d.dateRepriseRetenue && !(d.repriseLe && !d.dateFinAvantSuspension))
+    : [];
+  return acceptes.flatMap(s => {
+    const serviceId = serviceDe(s);
+    const periode = {
       debut: s.dateDebutEffective,
       fin: s.dateFinEffective || calculerDateFin(s.dateDebutEffective, s.dureeStage || 1),
-    }));
+    };
+    const siennes = suspensions.filter(d => d.stage_idstage === s.idstage);
+    if (!siennes.length) return [{ serviceId, ...periode }];
+    return retirerSuspensions(periode, siennes.map(d => ({
+      debut: d.dateDebutRetenue, reprise: d.dateRepriseRetenue, reprisLe: d.repriseLe,
+    }))).map(p => ({ serviceId, ...p }));
+  });
 };
 
 // Statuts qui empêchent une nouvelle demande (mêmes que soumettreDemandeStage)
