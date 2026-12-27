@@ -22,6 +22,7 @@ const { estEmailJetable } = require('../utils/emailsJetables');
 const emailService = require('./email.service');
 const notifService = require('./notification.service');
 const { calculerDateFin, enrichirAvecChaine } = require('./stage.service');
+const autorisationDemande = require('./autorisationDemande.service');
 const {
   verifierLimitesStage, calculerPause, moisDansService, joursAcceptesParAnnee, versMois,
   MAX_MOIS_PAR_SERVICE, MAX_MOIS_PAR_ANNEE, STATUTS_STAGE_ACCEPTE,
@@ -544,12 +545,15 @@ const soumettreDemandeStage = async (candidatId, data, files) => {
     throw new Error('Candidat non trouvé');
   }
 
+  // Autorisation exceptionnelle de l'admin : lève la pause et le blocage « rapport en évaluation »
+  const autorisation = await autorisationDemande.getAutorisationActive(candidatId);
+
   // Vérifier qu'il n'a pas déjà un stage actif (en attente, en traitement, accepté, en cours ou rapport soumis)
   const stageActif = await Stage.findOne({
     where: {
       candidats_idcandidats: candidatId,
       statusStage: {
-        [Op.in]: ['EN_ATTENTE', 'EN_COURS_DE_TRAITEMENT', 'ACCEPTE', 'EN_COURS', 'RAPPORT_SOUMIS'],
+        [Op.in]: statutsBloquants(autorisation),
       },
       del: 0,
     },
@@ -563,7 +567,7 @@ const soumettreDemandeStage = async (candidatId, data, files) => {
       EN_COURS: 'Vous avez déjà un stage en cours',
       RAPPORT_SOUMIS: 'Vous avez un stage dont le rapport est en cours d\'évaluation',
     };
-    throw new Error(messages[stageActif.statusStage] || 'Vous avez déjà un stage actif');
+    throw new Error(messages[stageActif.statusStage] || MESSAGES_STAGE_ACTIF[stageActif.statusStage] || 'Vous avez déjà un stage actif');
   }
 
   // Préparer les données du stage
@@ -587,12 +591,16 @@ const soumettreDemandeStage = async (candidatId, data, files) => {
   }
 
   // Limites de durée : 6 mois par service à vie, 6 mois par année civile, pause après le dernier stage
-  verifierLimitesStage({
-    stages: await chargerStagesAcceptes(candidatId),
-    serviceId: parseInt(data.service_idservice, 10),
-    debut: data.dateDebutSouhaitee,
-    dureeMois: parseInt(data.dureeStage, 10),
-  });
+  // (l'autorisation de l'admin lève la pause et, s'il l'a choisi, les limites de 6 mois)
+  if (!autorisation?.leverLimites) {
+    verifierLimitesStage({
+      stages: await chargerStagesAcceptes(candidatId),
+      serviceId: parseInt(data.service_idservice, 10),
+      debut: data.dateDebutSouhaitee,
+      dureeMois: parseInt(data.dureeStage, 10),
+      verifierPause: !autorisation,
+    });
+  }
   if (!data.domaineStage?.trim()) {
     throw new Error('Le domaine de stage est requis');
   }
@@ -685,6 +693,7 @@ const soumettreDemandeStage = async (candidatId, data, files) => {
 
   // Créer la demande de stage
   const stage = await Stage.create(stageData);
+  if (autorisation) await autorisationDemande.consommer(autorisation, stage.idstage);
 
   // Envoyer email de confirmation + notifier les agents en arrière-plan : la demande
   // est déjà créée en base, on ne doit pas faire attendre le candidat pendant que
@@ -745,10 +754,17 @@ const chargerStagesAcceptes = async (candidatId, { transaction } = {}) => {
 };
 
 // Statuts qui empêchent une nouvelle demande (mêmes que soumettreDemandeStage)
-const STATUTS_BLOQUANT_NOUVELLE_DEMANDE = ['EN_ATTENTE', 'EN_COURS_DE_TRAITEMENT', 'ACCEPTE', 'EN_COURS', 'RAPPORT_SOUMIS'];
+const STATUTS_BLOQUANT_NOUVELLE_DEMANDE = [
+  'EN_ATTENTE', 'EN_COURS_DE_TRAITEMENT', 'PROGRAMMATION_EN_COURS', 'ACCEPTE', 'EN_COURS', 'SUSPENDU', 'RAPPORT_SOUMIS',
+];
+// Avec l'autorisation de l'admin, un rapport en évaluation (attestation pas encore délivrée) ne bloque plus
+const statutsBloquants = (autorisation) => STATUTS_BLOQUANT_NOUVELLE_DEMANDE
+  .filter(s => !(autorisation && s === 'RAPPORT_SOUMIS'));
 const MESSAGES_STAGE_ACTIF = {
   EN_ATTENTE: 'Vous avez déjà une demande de stage en attente de traitement.',
   EN_COURS_DE_TRAITEMENT: 'Vous avez déjà une demande de stage en cours de traitement.',
+  PROGRAMMATION_EN_COURS: 'Vous avez déjà une demande de stage en cours de programmation.',
+  SUSPENDU: 'Votre stage est suspendu : il doit d\'abord reprendre ou être annulé.',
   ACCEPTE: 'Vous avez déjà un stage accepté : attendez le début de votre stage.',
   EN_COURS: 'Vous avez déjà un stage en cours.',
   RAPPORT_SOUMIS: 'Votre rapport de stage est en cours d\'évaluation.',
@@ -760,7 +776,8 @@ const MESSAGES_STAGE_ACTIF = {
  * service choisi (6 mois par service) ou de la durée demandée sont données à titre d'information.
  * @returns {Promise<{ peutDeposer: boolean, raison: 'STAGE_ACTIF'|'PAUSE'|null, message: string|null,
  *   dateDisponible: string|null, servicesFermes: Array<{ idservice: number, nom: string }>,
- *   anneeEnCours: { annee: number, moisFaits: number, moisRestants: number } }>}
+ *   anneeEnCours: { annee: number, moisFaits: number, moisRestants: number },
+ *   derogation: { expiresAt: Date, leverLimites: boolean }|null }>} derogation = autorisation exceptionnelle de l'admin
  */
 const getEligibiliteNouvelleDemande = async (candidatId, maintenant = new Date()) => {
   const stages = await chargerStagesAcceptes(candidatId);
@@ -776,19 +793,24 @@ const getEligibiliteNouvelleDemande = async (candidatId, maintenant = new Date()
   const annee = maintenant.getFullYear();
   const moisFaits = versMois(joursAcceptesParAnnee(stages)[annee] || 0);
   const anneeEnCours = { annee, moisFaits, moisRestants: Math.max(0, MAX_MOIS_PAR_ANNEE - moisFaits) };
-  const base = { servicesFermes, anneeEnCours };
+  const autorisation = await autorisationDemande.getAutorisationActive(candidatId, maintenant);
+  const derogation = autorisation && { expiresAt: autorisation.expiresAt, leverLimites: !!autorisation.leverLimites };
+  const base = { servicesFermes, anneeEnCours, derogation };
 
   const stageActif = await Stage.findOne({
-    where: { candidats_idcandidats: candidatId, del: 0, statusStage: { [Op.in]: STATUTS_BLOQUANT_NOUVELLE_DEMANDE } },
+    where: { candidats_idcandidats: candidatId, del: 0, statusStage: { [Op.in]: statutsBloquants(autorisation) } },
     attributes: ['statusStage'],
   });
   if (stageActif) {
-    return { ...base, peutDeposer: false, raison: 'STAGE_ACTIF', message: MESSAGES_STAGE_ACTIF[stageActif.statusStage], dateDisponible: null };
+    return {
+      ...base, peutDeposer: false, raison: 'STAGE_ACTIF', statutBloquant: stageActif.statusStage,
+      message: MESSAGES_STAGE_ACTIF[stageActif.statusStage], dateDisponible: null,
+    };
   }
 
   const { dateMin, pauseMois, finDernierStage } = calculerPause(stages);
   const aujourdhui = new Date(Date.UTC(maintenant.getFullYear(), maintenant.getMonth(), maintenant.getDate())).toISOString().split('T')[0];
-  if (dateMin && aujourdhui < dateMin) {
+  if (!autorisation && dateMin && aujourdhui < dateMin) {
     const fr = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('fr-FR', { timeZone: 'UTC' });
     return {
       ...base,
@@ -928,7 +950,7 @@ const changerDirectionServiceStage = async (candidatId, stageId, data) => {
   if (!lien) throw new Error('Ce service n\'appartient pas à la direction choisie');
 
   // Même contrôle qu'au dépôt pour le service (la pause a déjà été vérifiée au dépôt)
-  if (serviceId !== stage.service_idservice) {
+  if (serviceId !== stage.service_idservice && !(await autorisationDemande.limitesLeveesPourStage(stage.idstage))) {
     verifierLimitesStage({
       stages: await chargerStagesAcceptes(candidatId),
       serviceId,

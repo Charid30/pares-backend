@@ -36,6 +36,8 @@ const AutorisationRenouvellementStage = require('./AutorisationRenouvellementSta
 if (!isTestEnv) AutorisationRenouvellementStage.sync({ force: false }).catch(e => console.error('AutorisationRenouvellementStage sync:', e.message));
 // Table créée par migrations/migration_prod_autorisation_rapport.sql
 const AutorisationRapportStage = require('./AutorisationRapportStage')(sequelize);
+// Table créée par migrations/migration_prod_autorisation_demande_stage.sql
+const AutorisationDemandeStage = require('./AutorisationDemandeStage')(sequelize);
 // Tables créées par migrations/migration_prod_profil_drh.sql
 const ProfilDrh = require('./ProfilDrh')(sequelize);
 const InterimDrh = require('./InterimDrh')(sequelize);
@@ -561,6 +563,7 @@ module.exports = {
   DemandeModificationStage,
   AutorisationRenouvellementStage,
   AutorisationRapportStage,
+  AutorisationDemandeStage,
   ProfilDrh,
   InterimDrh,
   CompteurConvention,

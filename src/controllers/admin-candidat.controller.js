@@ -1,6 +1,8 @@
 // src/controllers/admin-candidat.controller.js - Controller Admin pour gestion des candidats
 const adminCandidatService = require('../services/admin-candidat.service');
 const { success, error } = require('../utils/response.util');
+const autorisationDemandeService = require('../services/autorisationDemande.service');
+const auditService = require('../services/audit.service');
 
 /**
  * POST /api/admin/candidats
@@ -197,7 +199,57 @@ const resetCandidatPassword = async (req, res) => {
   }
 };
 
+/** Journal d'audit des autorisations exceptionnelles de nouvelle demande de stage */
+const journaliserAutorisation = (req, action, objet, candidat, details = {}) => auditService.log({
+  agentId: req.user.agentId,
+  agentNom: req.user.username,
+  action,
+  module: 'STAGE',
+  entityId: candidat.idcandidats,
+  details: { objet, nom: candidat.nom, prenom: candidat.prenom, ...details },
+  ip: req.ip,
+});
+const statutErreur = (err) => (err.message === 'Candidat non trouvé' ? 404 : 400);
+
+/** GET /api/admin/candidats/:id/autorisation-demande — le candidat peut-il déposer, et sinon peut-on l'y autoriser ? */
+const getAutorisationDemande = async (req, res) => {
+  try {
+    return success(res, await autorisationDemandeService.getSituation(parseInt(req.params.id, 10)), 'Situation du candidat');
+  } catch (err) {
+    return error(res, err.message, statutErreur(err));
+  }
+};
+
+/** POST /api/admin/candidats/:id/autorisation-demande { leverLimites, motif } */
+const accorderAutorisationDemande = async (req, res) => {
+  try {
+    const leverLimites = req.body?.leverLimites === true;
+    const motif = typeof req.body?.motif === 'string' ? req.body.motif.slice(0, 500) : null;
+    const { candidat, autorisation } = await autorisationDemandeService.accorder(
+      parseInt(req.params.id, 10), { leverLimites, motif }, req.user.username);
+    await journaliserAutorisation(req, 'STAGE_DEMANDE_AUTORISEE', 'Autorisation exceptionnelle de nouvelle demande de stage', candidat,
+      { limitesLevees: leverLimites, motif: autorisation.motif, expiresAt: autorisation.expiresAt });
+    return success(res, autorisation, 'Autorisation accordée');
+  } catch (err) {
+    return error(res, err.message, statutErreur(err));
+  }
+};
+
+/** DELETE /api/admin/candidats/:id/autorisation-demande */
+const retirerAutorisationDemande = async (req, res) => {
+  try {
+    const { candidat } = await autorisationDemandeService.retirer(parseInt(req.params.id, 10));
+    await journaliserAutorisation(req, 'STAGE_DEMANDE_AUTORISATION_RETIREE', 'Autorisation de nouvelle demande de stage retirée', candidat);
+    return success(res, null, 'Autorisation retirée');
+  } catch (err) {
+    return error(res, err.message, statutErreur(err));
+  }
+};
+
 module.exports = {
+  getAutorisationDemande,
+  accorderAutorisationDemande,
+  retirerAutorisationDemande,
   createCandidat,
   getCandidats,
   getCandidatsStats,

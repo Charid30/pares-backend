@@ -177,6 +177,10 @@ pares-frontend/src/features/dashboard/
 - **Un profil = une interface** : `espaceGuard` (core/guards) sur `/admin`, `/dashboard/agent` et `/dashboard/candidat` ;
   un utilisateur qui ouvre l'espace d'un autre profil est renvoyé vers le sien (`AuthService.getDashboardRoute()` :
   ADMIN > CANDIDAT > agent, même règle qu'à la connexion). Les admins ayant aussi un profil agent restent dans l'admin.
+- **Application installée (PWA)** (2026-12-27, `pwa-install-banner`) : aucun bandeau dans l'application (modes `standalone`,
+  `window-controls-overlay`, `minimal-ui`) ; sur le site, bouton « Ouvrir » (ordinateur) par le lien `web+sonabhy:`
+  (`protocol_handlers` du manifeste → route `/ouvrir-app`, `ouvrir-app-guard.ts`, pages internes seulement).
+- `/dashboard/candidat/mes-stages` (liens des e-mails et notifications) redirige vers `/dashboard/candidat/stages`.
 - Toasts : `this.showToast(...)` (`addToast` n'existe pas).
 - **Confirmation et notifications communes** (2026-10-23, demande de l'utilisateur : « pour toute action, demander
   confirmation d'abord », popups uniques) :
@@ -318,6 +322,14 @@ pares-frontend/src/features/dashboard/
   affiche la raison au lieu d'ouvrir le formulaire. Test : `candidat.eligibilite.test.js`.
   Tests : `utils/__tests__/limitesStage.test.js`, `candidat.service.test.js`. `getDureeContinueCandidat` (stage.service.js) ne sert
   plus qu'aux écrans de suivi (durée de la chaîne).
+- **Autorisation exceptionnelle de nouvelle demande** (2026-12-27, **ADMIN seul**, fiche d'un candidat → « Nouvelle demande de
+  stage », `GET/POST/DELETE /admin/candidats/:id/autorisation-demande`, `autorisationDemande.service.js`, table
+  `autorisation_demande_stage`) : pour un candidat précis, **30 jours, une seule demande**, lève la pause et le blocage « rapport en
+  évaluation » (attestation pas encore délivrée) ; la case « Lever aussi les limites de 6 mois » (`leverLimites`) lève en plus les
+  limites par service et par année. Jamais possible avec une demande ou un stage en cours. Un dépôt refusé ne la consomme pas ;
+  candidat notifié ; journal `STAGE_DEMANDE_AUTORISEE` / `STAGE_DEMANDE_AUTORISATION_RETIREE`. `derogation` dans
+  `GET /candidat/eligibilite-stage`. Test : `autorisationDemande.test.js`. Le même jour, « En cours de programmation » et
+  « Suspendu » bloquent aussi une nouvelle demande côté serveur (avant : seulement à l'écran pour le premier).
 - **Un stage n'est validé que lorsque sa convention est jointe.** Statut après convention :
   **ACCEPTE** si la date de début n'est pas arrivée, **EN_COURS** si elle l'est (`statutApresConvention`).
   Le job n'active (ACCEPTE → EN_COURS) **que les stages ayant une convention**.
@@ -386,6 +398,8 @@ pares-frontend/src/features/dashboard/
   empêche la reprise.
 - Notifications : nouvelle demande → agents RH (e-mail + in-app/push) et direction (in-app) ; décision → candidat (e-mail + in-app/push)
   et direction ; suspension effective et reprise → candidat. Journal `DEMANDE_MODIF_APPROUVEE` / `_REJETEE` avec les dates retenues.
+- Tant qu'une suspension approuvée n'a pas repris (ou après une annulation approuvée) : ni nouvelle suspension, ni renouvellement
+  (serveur et boutons candidat). Page Stages de l'admin : bouton flottant en bas à droite vers les demandes à traiter.
 - Écran **commun** admin / agent : `shared/components/suspensions-gestion` (cartes, onglets À traiter / Programmées / En suspension /
   Reprises-annulés / Rejetées, détail avec frise et décision). Candidat : `decisionModif` (dernière décision) dans « Mes stages ».
   Test : `stage.demandeModification.test.js`.

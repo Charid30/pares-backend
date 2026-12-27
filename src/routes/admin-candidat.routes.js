@@ -13,6 +13,10 @@ router.get('/export', authenticate, authorizeModule('CANDIDATS'), adminCandidatC
 // CONSULTER : avoir n'importe quelle permission sur CANDIDATS suffit pour lire
 router.get('/', authenticate, authorizeModule('CANDIDATS'), paginationMiddleware(['createdDate', 'nom', 'prenom', 'email']), adminCandidatController.getCandidats);
 router.get('/:id', authenticate, authorizeModule('CANDIDATS'), adminCandidatController.getCandidatById);
+// Autorisation exceptionnelle de nouvelle demande de stage : ADMIN seul
+router.get('/:id/autorisation-demande', authenticate, authorize('ADMIN'), adminCandidatController.getAutorisationDemande);
+router.post('/:id/autorisation-demande', authenticate, authorize('ADMIN'), adminCandidatController.accorderAutorisationDemande);
+router.delete('/:id/autorisation-demande', authenticate, authorize('ADMIN'), adminCandidatController.retirerAutorisationDemande);
 // CREER, MODIFIER, SUPPRIMER : actions spécifiques requises
 router.post('/', authenticate, authorizeAction('CANDIDATS', 'CREER'), adminCandidatController.createCandidat);
 router.put('/:id/reset-password', authenticate, authorizeAction('CANDIDATS', 'MODIFIER'), adminCandidatController.resetCandidatPassword);
