@@ -3006,6 +3006,13 @@ const createDemandeModification = async (candidatId, stageId, data, files = {}) 
     if (await renouvellementActif(stage.idstage)) {
       throw new Error('Ce stage a déjà un renouvellement : la suspension n\'est plus possible. Contactez la DRH.');
     }
+    const suspensionApprouvee = await DemandeModificationStage.findOne({
+      where: { stage_idstage: stage.idstage, del: 0, type: 'SUSPENSION', status: 'APPROUVEE', repriseLe: null },
+      attributes: ['id'],
+    });
+    if (suspensionApprouvee) {
+      throw new Error('Une suspension de ce stage est déjà approuvée');
+    }
   } else if (data.type === 'ANNULATION') {
     if (!['EN_COURS', 'SUSPENDU'].includes(stage.statusStage)) {
       throw new Error('Une demande d\'annulation n\'est possible que pour un stage EN_COURS ou SUSPENDU');

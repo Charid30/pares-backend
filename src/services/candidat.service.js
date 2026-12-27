@@ -1283,6 +1283,21 @@ const demanderRenouvellement = async (candidatId, stageId, data, file) => {
     throw new Error('Le renouvellement n\'est possible que pour un stage en cours, terminé ou expiré');
   }
 
+  // Suspension approuvée (programmée ou en cours) ou annulation approuvée : la fin du stage va bouger
+  // ou le stage s'arrête — pas de renouvellement tant que la reprise n'a pas eu lieu
+  const modificationBloquante = await DemandeModificationStage.findOne({
+    where: {
+      stage_idstage: stage.idstage, del: 0, status: 'APPROUVEE',
+      [Op.or]: [{ type: 'SUSPENSION', repriseLe: null }, { type: 'ANNULATION' }],
+    },
+    attributes: ['type'],
+  });
+  if (modificationBloquante) {
+    throw new Error(modificationBloquante.type === 'SUSPENSION'
+      ? 'Une suspension de ce stage est approuvée : le renouvellement sera possible après la reprise.'
+      : 'L\'annulation de ce stage est approuvée : il ne peut pas être renouvelé.');
+  }
+
   // Pour TERMINE/EXPIRE : vérifier et récupérer l'autorisation admin active
   const estFinished = ['TERMINE', 'EXPIRE'].includes(stage.statusStage);
   let autorisationActive = null;

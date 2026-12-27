@@ -95,6 +95,17 @@ describe('createDemandeModification', () => {
       .rejects.toThrow('déjà un renouvellement');
   });
 
+  test('refuse une nouvelle suspension quand une suspension est déjà approuvée', async () => {
+    const stage = await creerStage(direction, candidat.idcandidats);
+    const d = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(), fauxFichier);
+    await stageService.evaluerDemandeModification(d.id, { status: 'APPROUVEE' }, 'rh', RH);
+    await expect(stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(dansJours(30), dansJours(40)), fauxFichier))
+      .rejects.toThrow('déjà approuvée');
+    // L'annulation reste possible
+    const a = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, annulation(), fauxFichier);
+    expect(a.type).toBe('ANNULATION');
+  });
+
   test('autorise une annulation pour un stage SUSPENDU', async () => {
     const stage = await creerStage(direction, candidat.idcandidats, { statusStage: 'SUSPENDU' });
     const demande = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, annulation(), fauxFichier);

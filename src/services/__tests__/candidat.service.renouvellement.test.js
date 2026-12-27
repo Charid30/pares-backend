@@ -8,7 +8,7 @@ jest.mock('../../utils/fileStorage.util', () => ({
 
 const { resetDb } = require('../../__tests__/helpers/testDb');
 const { creerCandidat } = require('../../__tests__/helpers/fixtures');
-const { Direction, Service, Stage, RenouvellementStage } = require('../../models');
+const { Direction, Service, Stage, RenouvellementStage, DemandeModificationStage } = require('../../models');
 const candidatService = require('../candidat.service');
 
 const fauxFichier = { buffer: Buffer.from('pdf'), originalname: 'lettre.pdf', size: 3 };
@@ -56,6 +56,21 @@ describe('demanderRenouvellement', () => {
     await expect(
       candidatService.demanderRenouvellement(candidat.idcandidats, stage.idstage, { dureeDemandee: 2 }, fauxFichier)
     ).rejects.toThrow('Le renouvellement n\'est possible que pour un stage en cours');
+  });
+
+  test('refuse tant qu\'une suspension approuvée n\'a pas repris', async () => {
+    const candidat = await creerCandidat();
+    const { direction, service } = await creerDirectionEtService();
+    const stage = await creerStageEnCours(candidat.idcandidats, direction, service, { dateFinEffective: isoDansNJours(5) });
+    await DemandeModificationStage.create({
+      stage_idstage: stage.idstage, candidat_id: candidat.idcandidats, type: 'SUSPENSION', motif: 'Raison médicale',
+      dateDebut: isoDansNJours(1), dateReprise: isoDansNJours(10), dateDebutRetenue: isoDansNJours(1),
+      dateRepriseRetenue: isoDansNJours(10), status: 'APPROUVEE',
+    });
+
+    await expect(
+      candidatService.demanderRenouvellement(candidat.idcandidats, stage.idstage, { dureeDemandee: 2 }, fauxFichier)
+    ).rejects.toThrow('après la reprise');
   });
 
   test('refuse un stage TERMINE sans autorisation de l\'administration', async () => {
