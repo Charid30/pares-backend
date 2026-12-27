@@ -29,6 +29,20 @@ module.exports = (sequelize) => {
       type: DataTypes.DATEONLY,
       allowNull: true,
     },
+    // Suspension : date de reprise demandée par le candidat
+    dateReprise: {
+      type: DataTypes.DATEONLY,
+      allowNull: true,
+    },
+    // Dates retenues par l'agent RH à l'approbation (par défaut celles demandées)
+    dateDebutRetenue: {
+      type: DataTypes.DATEONLY,
+      allowNull: true,
+    },
+    dateRepriseRetenue: {
+      type: DataTypes.DATEONLY,
+      allowNull: true,
+    },
     // Pièce justificative (fichier joint)
     justification_filename: {
       type: DataTypes.STRING(255),
@@ -66,6 +80,20 @@ module.exports = (sequelize) => {
     },
     processedBy: {
       type: DataTypes.STRING(255),
+      allowNull: true,
+    },
+    // Effet appliqué au stage (SUSPENDU / ANNULE) à la date retenue
+    appliqueeLe: {
+      type: DataTypes.DATE,
+      allowNull: true,
+    },
+    // Suspension : reprise effectuée (stage revenu EN_COURS, fin reportée)
+    repriseLe: {
+      type: DataTypes.DATE,
+      allowNull: true,
+    },
+    dateFinAvantSuspension: {
+      type: DataTypes.DATEONLY,
       allowNull: true,
     },
     del: {

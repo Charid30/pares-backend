@@ -384,6 +384,16 @@ const createDemandeModificationSchema = Joi.object({
       'date.base': 'La date de début doit être une date valide',
       'any.required': 'La date de début est requise',
     }),
+
+  dateReprise: Joi.when('type', {
+    is: 'SUSPENSION',
+    then: Joi.date().greater(Joi.ref('dateDebut')).required().messages({
+      'date.base': 'La date de reprise doit être une date valide',
+      'date.greater': 'La date de reprise doit être postérieure au début de la suspension',
+      'any.required': 'La date de reprise est requise pour une suspension',
+    }),
+    otherwise: Joi.any().strip(),
+  }),
 });
 
 /**
@@ -398,7 +408,18 @@ const evaluerDemandeModificationSchema = Joi.object({
       'any.only': 'Statut invalide (APPROUVEE ou REJETEE)',
     }),
 
-  reponse_drh: Joi.string().allow('', null),
+  reponse_drh: Joi.when('status', {
+    is: 'REJETEE',
+    then: Joi.string().trim().required().messages({
+      'string.empty': 'Le motif du rejet est requis',
+      'any.required': 'Le motif du rejet est requis',
+    }),
+    otherwise: Joi.string().allow('', null),
+  }),
+
+  // Dates retenues par l'agent RH (par défaut, celles demandées par le candidat)
+  dateDebutRetenue: Joi.date().allow(null, ''),
+  dateRepriseRetenue: Joi.date().allow(null, ''),
 });
 
 module.exports = {

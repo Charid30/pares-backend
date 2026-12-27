@@ -370,6 +370,26 @@ pares-frontend/src/features/dashboard/
 - Demandes déposées sans direction avant le 2026-11-05 : offres et aides → **CAB**, audiences → **DG**
   (même migration, statut inchangé, `transferePar = 'Migration demandes sans direction'` pour le retour arrière).
 
+## Règles métier : suspension / annulation d'un stage (validées le 2026-12-27)
+
+- **Demande du candidat** (« Suspendre » / « Annuler le stage » dans « Mes stages », lettre manuscrite PDF) : suspension d'un stage
+  EN_COURS (refusée si un renouvellement existe), annulation d'un stage EN_COURS ou SUSPENDU. **Date de début** (pas dans le passé,
+  dans la période du stage) et, pour une suspension, **date de reprise** (après le début) obligatoires. Une seule demande en attente.
+- **Seuls les agents RH (rôle à lecture globale + VALIDER ou REJETER sur SUSPENSION_STAGE) et l'admin décident**
+  (`peutDeciderModification`, stage.controller.js, 403 sinon) ; les agents des directions **consultent** leurs dossiers (liste filtrée
+  par direction) et sont informés. SOUS_ADMIN RH reçoit VALIDER + REJETER (`migration_prod_suspension_circuit_rh.sql`).
+- **Dates retenues** : l'agent RH approuve aux dates demandées **ou en propose d'autres** (`dateDebutRetenue`, `dateRepriseRetenue`) ;
+  rejet = motif obligatoire.
+- **Effet à la date retenue** : tout de suite si elle est arrivée, sinon `traiterDemandesModificationProgrammees` (job horaire
+  `stageStatusJob`) passe le stage SUSPENDU / ANNULE (`appliqueeLe`). **Reprise** à la date retenue : EN_COURS et **fin reportée** du
+  nombre de jours de suspension (ancienne fin dans `dateFinAvantSuspension`, `repriseLe`). Une annulation pendant la suspension
+  empêche la reprise.
+- Notifications : nouvelle demande → agents RH (e-mail + in-app/push) et direction (in-app) ; décision → candidat (e-mail + in-app/push)
+  et direction ; suspension effective et reprise → candidat. Journal `DEMANDE_MODIF_APPROUVEE` / `_REJETEE` avec les dates retenues.
+- Écran **commun** admin / agent : `shared/components/suspensions-gestion` (cartes, onglets À traiter / Programmées / En suspension /
+  Reprises-annulés / Rejetées, détail avec frise et décision). Candidat : `decisionModif` (dernière décision) dans « Mes stages ».
+  Test : `stage.demandeModification.test.js`.
+
 ## Règles métier : renouvellement (validées le 2026-10-14)
 
 - Le renouvellement est la **continuité / prolongation** de la demande de stage : nouveau stage (enfant,

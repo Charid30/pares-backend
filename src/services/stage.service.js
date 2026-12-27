@@ -2933,26 +2933,78 @@ const annulerApprobationStage = async (stageId) => {
 // DEMANDES DE MODIFICATION (SUSPENSION / ANNULATION)
 // =====================================================
 
+// ─── Suspension / annulation : dates ───────────────────────────────────────
+// Dates « AAAA-MM-JJ » (DATEONLY), calculées en UTC pour éviter les décalages d'heure.
+const dateIso = (d) => {
+  if (!d) return null;
+  if (typeof d === 'string') return d.slice(0, 10);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const aujourdhuiIso = () => dateIso(new Date());
+const ajouterJours = (iso, n) => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+const ecartJours = (debutIso, finIso) =>
+  Math.round((new Date(`${finIso}T00:00:00Z`) - new Date(`${debutIso}T00:00:00Z`)) / 86400000);
+const dateFr = (iso) => (iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '—');
+
+const LIEN_CANDIDAT_STAGES = () => `${process.env.FRONTEND_URL || 'http://localhost:4200'}/dashboard/candidat/mes-stages`;
+
+/** Renouvellement en cours ou à venir sur ce stage (bloque une suspension : ses dates suivent la fin du stage). */
+const renouvellementActif = (stageId) => Stage.findOne({
+  where: {
+    stage_parent_idstage: stageId,
+    del: 0,
+    statusStage: { [Op.notIn]: ['REJETE', 'ANNULE'] },
+  },
+  attributes: ['idstage'],
+});
+
+/**
+ * Contrôle des dates d'une suspension / annulation par rapport au stage.
+ * - début : dans la période du stage (au plus tôt son début, au plus tard sa fin) ;
+ * - suspension : reprise après le début de la suspension.
+ */
+const verifierDatesModification = (stage, type, debut, reprise) => {
+  if (!debut) throw new Error('La date de début est requise');
+  const debutStage = dateIso(stage.dateDebutEffective);
+  const finStage = dateIso(stage.dateFinEffective);
+  if (debutStage && debut < debutStage) {
+    throw new Error(`La date de début ne peut pas précéder le début du stage (${dateFr(debutStage)})`);
+  }
+  if (finStage && debut > finStage) {
+    throw new Error(`La date de début doit être au plus tard la fin du stage (${dateFr(finStage)})`);
+  }
+  if (type === 'SUSPENSION') {
+    if (!reprise) throw new Error('La date de reprise est requise pour une suspension');
+    if (reprise <= debut) throw new Error('La date de reprise doit être postérieure au début de la suspension');
+  }
+};
+
 /**
  * Créer une demande de modification de stage (suspension ou annulation)
  * @param {number} candidatId
  * @param {number} stageId
- * @param {object} data - { type, motif }
+ * @param {object} data - { type, motif, dateDebut, dateReprise? }
  */
 const createDemandeModification = async (candidatId, stageId, data, files = {}) => {
-  // Vérifier que le stage existe et appartient au candidat
   const stage = await Stage.findOne({
     where: { idstage: stageId, candidats_idcandidats: candidatId, del: 0 },
+    include: [{ model: Candidat, as: 'candidat', attributes: ['idcandidats', 'nom', 'prenom', 'email'] }],
   });
 
   if (!stage) {
     throw new Error('Stage non trouvé ou ne vous appartient pas');
   }
 
-  // Vérifier le statut selon le type de demande
   if (data.type === 'SUSPENSION') {
     if (stage.statusStage !== 'EN_COURS') {
       throw new Error('Une demande de suspension n\'est possible que pour un stage EN_COURS');
+    }
+    if (await renouvellementActif(stage.idstage)) {
+      throw new Error('Ce stage a déjà un renouvellement : la suspension n\'est plus possible. Contactez la DRH.');
     }
   } else if (data.type === 'ANNULATION') {
     if (!['EN_COURS', 'SUSPENDU'].includes(stage.statusStage)) {
@@ -2960,16 +3012,15 @@ const createDemandeModification = async (candidatId, stageId, data, files = {}) 
     }
   }
 
-  // Date de début requise
-  if (!data.dateDebut) {
-    throw new Error('La date de début est requise');
-  }
+  const debut = dateIso(data.dateDebut);
+  const reprise = data.type === 'SUSPENSION' ? dateIso(data.dateReprise) : null;
+  if (!debut) throw new Error('La date de début est requise');
+  if (debut < aujourdhuiIso()) throw new Error('La date de début ne peut pas être dans le passé');
+  verifierDatesModification(stage, data.type, debut, reprise);
 
-  // Fichier requis : demande manuscrite
   const lettreManuscriteFile = files?.lettreManuscrite?.[0];
   if (!lettreManuscriteFile) throw new Error('La demande manuscrite est requise');
 
-  // Vérifier qu'il n'y a pas déjà une demande EN_ATTENTE pour ce stage
   const existingDemande = await DemandeModificationStage.findOne({
     where: { stage_idstage: stageId, status: 'EN_ATTENTE', del: 0 },
   });
@@ -2978,7 +3029,6 @@ const createDemandeModification = async (candidatId, stageId, data, files = {}) 
     throw new Error('Une demande de modification est déjà en attente pour ce stage');
   }
 
-  // Sauvegarder le fichier sur disque
   const lettreManuscritePath = fileStorage.saveFile(
     lettreManuscriteFile.buffer, lettreManuscriteFile.originalname, 'stages/modifications'
   );
@@ -2988,11 +3038,16 @@ const createDemandeModification = async (candidatId, stageId, data, files = {}) 
     candidat_id: candidatId,
     type: data.type,
     motif: data.motif,
-    dateDebut: data.dateDebut,
+    dateDebut: debut,
+    dateReprise: reprise,
     lettreManuscrite_filename: lettreManuscriteFile.originalname,
     lettreManuscrite_path: lettreManuscritePath,
     status: 'EN_ATTENTE',
   });
+
+  Promise.resolve()
+    .then(() => notifService.onDemandeModificationStage(demande, stage, stage.candidat))
+    .catch(e => console.error('❌ Notification demande de modification:', e.message));
 
   return demande;
 };
@@ -3047,14 +3102,20 @@ const getDemandeModificationFichier = async (demandeId, field) => {
 };
 
 /**
- * Obtenir toutes les demandes de modification avec filtres
- * @param {object} filters - { status }
+ * Obtenir les demandes de modification avec filtres.
+ * Un agent sans lecture globale ne voit que les demandes de ses directions.
+ * @param {object} filters - { status, type }
+ * @param {{ agentId?: number, isSystemRole?: boolean }|null} agentContext
  */
-const getAllDemandesModification = async (filters = {}) => {
+const getAllDemandesModification = async (filters = {}, agentContext = null) => {
   const where = { del: 0 };
+  if (filters.status) where.status = filters.status;
+  if (filters.type) where.type = filters.type;
 
-  if (filters.status) {
-    where.status = filters.status;
+  const whereStage = {};
+  if (agentContext && !agentContext.isSystemRole) {
+    const directionIds = agentContext.agentId ? await resolveAgentDirectionIds(agentContext.agentId) : [];
+    whereStage.direction_iddirection = { [Op.in]: directionIds.length ? directionIds : [-1] };
   }
 
   return await DemandeModificationStage.findAll({
@@ -3064,7 +3125,11 @@ const getAllDemandesModification = async (filters = {}) => {
       {
         model: Stage,
         as: 'stage',
-        attributes: { exclude: ['cv', 'cnib', 'casierJudiciaire', 'lettreMotivation', 'lettreRecommandation', 'dernierDiplome'] },
+        where: whereStage,
+        attributes: [
+          'idstage', 'typeStage', 'niveau', 'domaineStage', 'dureeStage', 'statusStage',
+          'dateDebutEffective', 'dateFinEffective', 'direction_iddirection', 'stage_parent_idstage',
+        ],
         include: [
           {
             model: Direction,
@@ -3085,15 +3150,130 @@ const getAllDemandesModification = async (filters = {}) => {
 };
 
 /**
- * Évaluer une demande de modification (approuver ou rejeter)
+ * Appliquer au stage une demande approuvée dont la date de début est arrivée :
+ * SUSPENSION → SUSPENDU (ancienne fin gardée), ANNULATION → ANNULE.
+ * @returns {boolean} true si le stage a changé
+ */
+const appliquerDemandeModification = async (demande, { notifier = true } = {}) => {
+  const stage = demande.stage || await Stage.findByPk(demande.stage_idstage);
+  const maintenant = new Date();
+  if (!stage || stage.del) {
+    await demande.update({ appliqueeLe: maintenant, repriseLe: demande.type === 'SUSPENSION' ? maintenant : null });
+    return false;
+  }
+
+  if (demande.type === 'SUSPENSION') {
+    if (stage.statusStage !== 'EN_COURS') {
+      // Stage fini ou annulé entre-temps : la suspension n'a plus d'objet
+      await demande.update({ appliqueeLe: maintenant, repriseLe: maintenant });
+      return false;
+    }
+    await demande.update({ appliqueeLe: maintenant, dateFinAvantSuspension: dateIso(stage.dateFinEffective) });
+    await stage.update({ statusStage: 'SUSPENDU', lastmodifiedDate: maintenant });
+  } else {
+    await demande.update({ appliqueeLe: maintenant });
+    if (!['EN_COURS', 'SUSPENDU', 'ACCEPTE'].includes(stage.statusStage)) return false;
+    await stage.update({ statusStage: 'ANNULE', lastmodifiedDate: maintenant });
+  }
+
+  if (notifier) {
+    const suspension = demande.type === 'SUSPENSION';
+    await inappService.push({
+      recipientType: 'CANDIDAT',
+      recipientId: stage.candidats_idcandidats,
+      type: suspension ? 'STAGE_SUSPENDU' : 'STAGE_ANNULE',
+      titre: suspension ? 'Votre stage est suspendu' : 'Votre stage est annulé',
+      message: suspension
+        ? `Votre stage (${stage.domaineStage}) est suspendu. Reprise prévue le ${dateFr(demande.dateRepriseRetenue)}.`
+        : `Votre stage (${stage.domaineStage}) est annulé à compter du ${dateFr(demande.dateDebutRetenue)}.`,
+      link: LIEN_CANDIDAT_STAGES(),
+    });
+  }
+  return true;
+};
+
+/**
+ * Reprise d'un stage suspendu : EN_COURS et fin reportée de la durée de la suspension
+ * (jours entre le début retenu et la reprise retenue).
+ */
+const reprendreStageSuspendu = async (demande) => {
+  const stage = demande.stage || await Stage.findByPk(demande.stage_idstage);
+  const maintenant = new Date();
+  if (!stage || stage.del || stage.statusStage !== 'SUSPENDU') {
+    await demande.update({ repriseLe: maintenant });
+    return false;
+  }
+
+  const finAvant = dateIso(demande.dateFinAvantSuspension) || dateIso(stage.dateFinEffective);
+  const jours = ecartJours(dateIso(demande.dateDebutRetenue), dateIso(demande.dateRepriseRetenue));
+  const nouvelleFin = finAvant ? ajouterJours(finAvant, jours) : null;
+
+  await demande.update({ repriseLe: maintenant });
+  await stage.update({
+    statusStage: 'EN_COURS',
+    ...(nouvelleFin ? { dateFinEffective: nouvelleFin } : {}),
+    lastmodifiedDate: maintenant,
+  });
+
+  await inappService.push({
+    recipientType: 'CANDIDAT',
+    recipientId: stage.candidats_idcandidats,
+    type: 'STAGE_REPRIS',
+    titre: 'Reprise de votre stage',
+    message: `Votre stage (${stage.domaineStage}) reprend.${nouvelleFin ? ` Nouvelle date de fin : ${dateFr(nouvelleFin)}.` : ''}`,
+    link: LIEN_CANDIDAT_STAGES(),
+  });
+  return true;
+};
+
+/**
+ * Job : applique les suspensions / annulations approuvées dont la date est arrivée,
+ * puis reprend les stages dont la date de reprise est arrivée.
+ * @returns {{ appliquees: number, reprises: number }}
+ */
+const traiterDemandesModificationProgrammees = async () => {
+  const today = aujourdhuiIso();
+  let appliquees = 0;
+  let reprises = 0;
+
+  const aAppliquer = await DemandeModificationStage.findAll({
+    where: { del: 0, status: 'APPROUVEE', appliqueeLe: null, dateDebutRetenue: { [Op.lte]: today } },
+    include: [{ model: Stage, as: 'stage' }],
+  });
+  for (const d of aAppliquer) {
+    if (await appliquerDemandeModification(d)) appliquees += 1;
+  }
+
+  const aReprendre = await DemandeModificationStage.findAll({
+    where: {
+      del: 0, status: 'APPROUVEE', type: 'SUSPENSION',
+      appliqueeLe: { [Op.ne]: null }, repriseLe: null, dateRepriseRetenue: { [Op.lte]: today },
+    },
+    include: [{ model: Stage, as: 'stage' }],
+  });
+  for (const d of aReprendre) {
+    if (await reprendreStageSuspendu(d)) reprises += 1;
+  }
+
+  return { appliquees, reprises };
+};
+
+/**
+ * Décider une demande de modification (approuver ou rejeter) — agents RH et admin
+ * (le contrôleur vérifie le droit de décider). L'agent peut retenir d'autres dates que
+ * celles demandées. Approuvée et date de début arrivée : appliquée tout de suite ;
+ * sinon le job l'applique à la date.
  * @param {number} demandeId
- * @param {object} data - { status, reponse_drh }
+ * @param {object} data - { status, reponse_drh, dateDebutRetenue?, dateRepriseRetenue? }
  * @param {string} agentUsername
  */
 const evaluerDemandeModification = async (demandeId, data, agentUsername, agentContext = null) => {
   const demande = await DemandeModificationStage.findOne({
     where: { id: demandeId, del: 0 },
-    include: [{ model: Stage, as: 'stage' }],
+    include: [
+      { model: Stage, as: 'stage' },
+      { model: Candidat, as: 'candidat', attributes: ['idcandidats', 'nom', 'prenom', 'email'] },
+    ],
   });
 
   if (!demande) {
@@ -3103,30 +3283,49 @@ const evaluerDemandeModification = async (demandeId, data, agentUsername, agentC
   await assertAgentOwnsDirection(agentContext, demande.stage?.direction_iddirection);
 
   if (demande.status !== 'EN_ATTENTE') {
-    throw new Error(`La demande a déjà été traitée (statut : ${demande.status})`);
+    throw new Error('La demande a déjà été traitée');
+  }
+
+  const approuvee = data.status === 'APPROUVEE';
+  const motif = (data.reponse_drh || '').trim();
+  if (!approuvee && !motif) {
+    throw new Error('Le motif du rejet est requis');
+  }
+
+  let debut = null;
+  let reprise = null;
+  if (approuvee) {
+    const stage = demande.stage;
+    const statutsPossibles = demande.type === 'SUSPENSION' ? ['EN_COURS'] : ['EN_COURS', 'SUSPENDU'];
+    if (!stage || !statutsPossibles.includes(stage.statusStage)) {
+      throw new Error('Le stage n\'est plus dans un statut qui permet cette demande');
+    }
+    if (demande.type === 'SUSPENSION' && await renouvellementActif(stage.idstage)) {
+      throw new Error('Ce stage a déjà un renouvellement : la suspension n\'est plus possible');
+    }
+    debut = dateIso(data.dateDebutRetenue) || dateIso(demande.dateDebut);
+    reprise = demande.type === 'SUSPENSION'
+      ? (dateIso(data.dateRepriseRetenue) || dateIso(demande.dateReprise))
+      : null;
+    verifierDatesModification(stage, demande.type, debut, reprise);
   }
 
   await demande.update({
     status: data.status,
-    reponse_drh: data.reponse_drh || null,
+    reponse_drh: motif || null,
+    dateDebutRetenue: debut,
+    dateRepriseRetenue: reprise,
     processedDate: new Date(),
     processedBy: agentUsername,
   });
 
-  // Si approuvée, mettre à jour le statut du stage
-  if (data.status === 'APPROUVEE' && demande.stage) {
-    if (demande.type === 'SUSPENSION') {
-      await demande.stage.update({
-        statusStage: 'SUSPENDU',
-        lastmodifiedDate: new Date(),
-      });
-    } else if (demande.type === 'ANNULATION') {
-      await demande.stage.update({
-        statusStage: 'ANNULE',
-        lastmodifiedDate: new Date(),
-      });
-    }
+  if (approuvee && debut <= aujourdhuiIso()) {
+    await appliquerDemandeModification(demande, { notifier: false });
   }
+
+  Promise.resolve()
+    .then(() => notifService.onDemandeModificationDecidee(demande, demande.stage, demande.candidat))
+    .catch(e => console.error('❌ Notification décision de modification:', e.message));
 
   return demande.reload();
 };
@@ -3322,6 +3521,7 @@ module.exports = {
   getDemandeModificationFichier,
   getAllDemandesModification,
   evaluerDemandeModification,
+  traiterDemandesModificationProgrammees,
 
   // Autorisation de renouvellement
   autoriserRenouvellementStage,

@@ -3,6 +3,7 @@
 const {
   AgentNotificationPref, Agent, Candidat, User, Role, Permission, Service, Direction,
 } = require('../models');
+const { Op } = require('sequelize');
 const emailService = require('./email.service');
 const inapp = require('./inapp.service');
 const { getAgentDirectionIds } = require('../utils/agentDirections.util');
@@ -672,13 +673,13 @@ const broadcastCandidatsWithInApp = async (subject, html, inappPayload) => {
  * les conventions des renouvellements de toutes les directions (ex. SOUS_ADMIN RH). L'administration
  * n'est pas visée ; un agent qui a désactivé les notifications STAGE n'est pas prévenu.
  */
-const agentsRHRenouvellement = async () => {
+const agentsRHRenouvellement = async (module = 'RENOUVELLEMENT', actions = ['VALIDER']) => {
   const roles = await Role.findAll({
     where: { del: 0, lectureGlobale: 1 },
     attributes: ['idrole'],
     include: [{
       model: Permission, as: 'permissions', attributes: [], required: true,
-      where: { module: 'RENOUVELLEMENT', action: 'VALIDER', del: 0 },
+      where: { module, action: { [Op.in]: actions }, del: 0 },
     }],
   });
   const rolesRH = new Set(roles.map(r => r.idrole));
@@ -796,6 +797,84 @@ const onDemandeTransferee = async (type, demande, direction) => {
   }
 };
 
+// ─── Suspension / annulation d'un stage ────────────────────────────────────
+const LIBELLE_MODIF = { SUSPENSION: 'suspension', ANNULATION: 'annulation' };
+const dateModifFr = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '—');
+const periodeModif = (type, debut, reprise) => (type === 'SUSPENSION'
+  ? `du ${dateModifFr(debut)} à la reprise le ${dateModifFr(reprise)}`
+  : `à compter du ${dateModifFr(debut)}`);
+
+/**
+ * Nouvelle demande de suspension / annulation : les agents RH (lecture globale + VALIDER ou
+ * REJETER sur SUSPENSION_STAGE) décident — e-mail + in-app (push) ; les agents de la direction
+ * du stage sont informés dans l'application.
+ */
+const onDemandeModificationStage = async (demande, stage, candidat) => {
+  const nom = `${candidat?.prenom || ''} ${candidat?.nom || ''}`.trim() || 'Un stagiaire';
+  const libelle = LIBELLE_MODIF[demande.type];
+  const titre = `Demande de ${libelle} de stage`;
+  const message = `${nom} demande la ${libelle} de son stage (${stage.domaineStage}) ${periodeModif(demande.type, demande.dateDebut, demande.dateReprise)}.`;
+  const lienRH = `${FRONTEND}/dashboard/agent/suspensions`;
+
+  const rh = await agentsRHRenouvellement('SUSPENSION_STAGE', ['VALIDER', 'REJETER']);
+  const html = emailService.buildBaseTemplate(`
+    <p class="greeting">${titre}</p>
+    <p class="message">${message}</p>
+    <p class="message">Motif : ${demande.motif}</p>
+    <div style="text-align:center;"><a href="${lienRH}" class="button">Traiter la demande</a></div>
+  `, titre);
+  for (const agent of rh) {
+    if (agent.email) {
+      await emailService.sendEmail({ to: agent.email, subject: titre, html })
+        .catch(e => console.error('❌ E-mail RH suspension:', e.message));
+    }
+    await inapp.push({ recipientType: 'AGENT', recipientId: agent.idagents, type: 'SUSPENSION_STAGE', titre, message, link: lienRH });
+  }
+
+  const dejaPrevenus = new Set(rh.map(a => a.idagents));
+  const direction = (await agentsDestinataires('STAGE', stage.direction_iddirection))
+    .filter(a => !dejaPrevenus.has(a.idagents));
+  for (const agent of direction) {
+    await inapp.push({
+      recipientType: 'AGENT', recipientId: agent.idagents, type: 'SUSPENSION_STAGE',
+      titre, message: `${message} La DRH décide.`, link: lienRH,
+    });
+  }
+};
+
+/** Décision de la DRH : candidat (e-mail + in-app + push) et agents de la direction (in-app). */
+const onDemandeModificationDecidee = async (demande, stage, candidat) => {
+  const libelle = LIBELLE_MODIF[demande.type];
+  const approuvee = demande.status === 'APPROUVEE';
+  const urlSuivi = `${FRONTEND}/dashboard/candidat/mes-stages`;
+  if (candidat?.email || candidat?.idcandidats) {
+    const lignes = [
+      { label: 'Stage', value: stage?.domaineStage || '—' },
+      { label: 'Demande', value: libelle },
+    ];
+    if (approuvee) {
+      lignes.push({ label: 'Période retenue', value: periodeModif(demande.type, demande.dateDebutRetenue, demande.dateRepriseRetenue) });
+      if (demande.type === 'SUSPENSION') {
+        lignes.push({ label: 'Date de fin', value: 'reportée de la durée de la suspension, à la reprise' });
+      }
+    }
+    await sendDecisionEmail(candidat, `${libelle} de stage`, approuvee ? 'ACCEPTE' : 'REJETE', lignes, urlSuivi, demande.reponse_drh);
+  }
+
+  const nom = `${candidat?.prenom || ''} ${candidat?.nom || ''}`.trim();
+  const agents = await agentsDestinataires('STAGE', stage?.direction_iddirection);
+  for (const agent of agents) {
+    await inapp.push({
+      recipientType: 'AGENT', recipientId: agent.idagents, type: 'SUSPENSION_STAGE',
+      titre: `${libelle.charAt(0).toUpperCase()}${libelle.slice(1)} ${approuvee ? 'approuvée' : 'rejetée'}`,
+      message: approuvee
+        ? `La ${libelle} du stage de ${nom} est approuvée, ${periodeModif(demande.type, demande.dateDebutRetenue, demande.dateRepriseRetenue)}.`
+        : `La demande de ${libelle} de ${nom} est rejetée.`,
+      link: `${FRONTEND}/dashboard/agent/suspensions`,
+    });
+  }
+};
+
 const lienDocumentsRH = () => `${FRONTEND}/dashboard/agent/documents-generes`;
 
 /** Agents RH prévenus sur le circuit des documents générés. */
@@ -862,6 +941,8 @@ module.exports = {
   onDocumentASigner,
   notifyAgents,
   onRenouvellementsAProgrammer,
+  onDemandeModificationStage,
+  onDemandeModificationDecidee,
   notifyAdmins,
   initAgentNotificationPrefs,
   sendConfirmationSoumission,

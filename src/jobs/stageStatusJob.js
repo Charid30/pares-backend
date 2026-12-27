@@ -333,12 +333,15 @@ const updateAllStageStatuses = async () => {
     const enTraitement = await mettreEnTraitementDemandes();
     const renouvellementsApprouves = await approuverRenouvellementsAutomatiquement();
     const activated = await activerStagesAcceptes();
+    // Suspensions / annulations approuvées : effet à la date retenue, puis reprise (fin reportée)
+    const modifications = await require('../services/stage.service').traiterDemandesModificationProgrammees()
+      .catch((e) => { console.error('[CRON] Erreur suspensions / annulations:', e.message); return { appliquees: 0, reprises: 0 }; });
     const expired = await expirerStagesEnCours();
     const synced = await syncRenouvellementStatuses();
 
-    console.log(`[CRON] Terminé - ${enTraitement} en traitement, ${renouvellementsApprouves} renouvellement(s) approuvé(s), ${activated} active(s), ${expired} expire(s), ${synced} renouvellement(s) sync`);
+    console.log(`[CRON] Terminé - ${enTraitement} en traitement, ${renouvellementsApprouves} renouvellement(s) approuvé(s), ${activated} active(s), ${expired} expire(s), ${synced} renouvellement(s) sync, ${modifications.appliquees} suspension(s)/annulation(s) appliquée(s), ${modifications.reprises} reprise(s)`);
 
-    return { enTraitement, renouvellementsApprouves, activated, expired, synced };
+    return { enTraitement, renouvellementsApprouves, activated, expired, synced, modifications };
   } catch (error) {
     console.error('[CRON] Erreur mise a jour statuts:', error.message);
     throw error;

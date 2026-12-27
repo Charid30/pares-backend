@@ -1,18 +1,28 @@
-// Test d'intégration : createDemandeModification (suspension/annulation d'un
-// stage en cours) et son évaluation — même cloisonnement par direction que les
-// autres actions de stage, plus la règle métier la plus fragile ici : APPROUVER
-// une demande doit faire basculer le stage vers LE BON statut selon le type
-// (SUSPENSION → SUSPENDU, ANNULATION → ANNULE), jamais l'inverse.
+// Test d'intégration : suspension / annulation d'un stage (circuit du 2026-12-27).
+// - le candidat demande, avec date de début et, pour une suspension, date de reprise ;
+// - les agents RH (lecture globale) ou l'admin décident et peuvent retenir d'autres dates ;
+// - l'effet s'applique à la date retenue (tout de suite si elle est arrivée, sinon par le job) ;
+// - à la reprise, le stage repasse EN_COURS et sa fin est reportée de la durée de la suspension.
 jest.mock('../../utils/fileStorage.util', () => ({
   saveFile: jest.fn(() => 'uploads/stages/modifications/fake-path.pdf'),
 }));
+jest.mock('../email.service');
+jest.mock('../notification.service');
+jest.mock('../inapp.service');
 
 const { resetDb } = require('../../__tests__/helpers/testDb');
 const { creerCandidat } = require('../../__tests__/helpers/fixtures');
-const { Direction, Agent, Stage } = require('../../models');
+const { Direction, Agent, Stage, DemandeModificationStage } = require('../../models');
 const stageService = require('../stage.service');
 
 const fauxFichier = { lettreManuscrite: [{ buffer: Buffer.from('pdf'), originalname: 'lettre.pdf', size: 3 }] };
+
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const dansJours = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return iso(d); };
+const AUJOURDHUI = dansJours(0);
+
+// Contexte d'un agent RH (lecture globale) : décide pour toutes les directions
+const RH = { agentId: 1, isSystemRole: true };
 
 const creerAgent = (directionId, overrides = {}) => Agent.create({
   direction_iddirection: directionId,
@@ -26,193 +36,239 @@ const creerStage = async (direction, candidatId, overrides = {}) => Stage.create
   candidats_idcandidats: candidatId,
   typeStage: 'SOUTENANCE',
   domaineStage: 'Développement web',
-  dureeStage: 2,
-  dateDebutSouhaitee: '2026-01-01',
+  dureeStage: 3,
+  dateDebutSouhaitee: dansJours(-30),
+  dateDebutEffective: dansJours(-30),
+  dateFinEffective: dansJours(60),
   direction_iddirection: direction.iddirection,
   statusStage: 'EN_COURS',
   ...overrides,
 });
 
+const suspension = (debut = dansJours(5), reprise = dansJours(20)) => ({
+  type: 'SUSPENSION', motif: 'Raison médicale', dateDebut: debut, dateReprise: reprise,
+});
+const annulation = (debut = dansJours(5)) => ({ type: 'ANNULATION', motif: 'Raison personnelle', dateDebut: debut });
+
+let direction;
+let candidat;
 beforeEach(async () => {
   await resetDb();
+  direction = await Direction.create({ nom: 'D1', accronyme: 'D1' });
+  candidat = await creerCandidat();
 });
 
 describe('createDemandeModification', () => {
-  test('crée une demande de suspension pour un stage EN_COURS', async () => {
-    const direction = await Direction.create({ nom: 'D1', accronyme: 'D1' });
-    const candidat = await creerCandidat();
+  test('crée une demande de suspension avec sa date de reprise', async () => {
     const stage = await creerStage(direction, candidat.idcandidats);
-
-    const demande = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, {
-      type: 'SUSPENSION', motif: 'Raison médicale', dateDebut: '2026-02-01',
-    }, fauxFichier);
-
+    const demande = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(), fauxFichier);
     expect(demande.status).toBe('EN_ATTENTE');
-    expect(demande.type).toBe('SUSPENSION');
+    expect(demande.dateReprise).toBe(dansJours(20));
+  });
+
+  test('exige une date de reprise postérieure au début pour une suspension', async () => {
+    const stage = await creerStage(direction, candidat.idcandidats);
+    await expect(stageService.createDemandeModification(candidat.idcandidats, stage.idstage,
+      { ...suspension(), dateReprise: null }, fauxFichier)).rejects.toThrow('date de reprise est requise');
+    await expect(stageService.createDemandeModification(candidat.idcandidats, stage.idstage,
+      suspension(dansJours(10), dansJours(10)), fauxFichier)).rejects.toThrow('postérieure');
+  });
+
+  test('refuse une date de début passée ou après la fin du stage', async () => {
+    const stage = await creerStage(direction, candidat.idcandidats);
+    await expect(stageService.createDemandeModification(candidat.idcandidats, stage.idstage,
+      suspension(dansJours(-1), dansJours(10)), fauxFichier)).rejects.toThrow('dans le passé');
+    await expect(stageService.createDemandeModification(candidat.idcandidats, stage.idstage,
+      annulation(dansJours(90)), fauxFichier)).rejects.toThrow('au plus tard la fin du stage');
   });
 
   test('refuse une suspension sur un stage qui n\'est pas EN_COURS', async () => {
-    const direction = await Direction.create({ nom: 'D1', accronyme: 'D1' });
-    const candidat = await creerCandidat();
     const stage = await creerStage(direction, candidat.idcandidats, { statusStage: 'EN_ATTENTE' });
-
-    await expect(
-      stageService.createDemandeModification(candidat.idcandidats, stage.idstage, { type: 'SUSPENSION', motif: 'Un motif', dateDebut: '2026-02-01' }, fauxFichier)
-    ).rejects.toThrow('n\'est possible que pour un stage EN_COURS');
+    await expect(stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(), fauxFichier))
+      .rejects.toThrow('n\'est possible que pour un stage EN_COURS');
   });
 
-  test('autorise une annulation pour un stage SUSPENDU (pas seulement EN_COURS)', async () => {
-    const direction = await Direction.create({ nom: 'D1', accronyme: 'D1' });
-    const candidat = await creerCandidat();
+  test('refuse une suspension quand un renouvellement existe', async () => {
+    const stage = await creerStage(direction, candidat.idcandidats);
+    await creerStage(direction, candidat.idcandidats, { stage_parent_idstage: stage.idstage, statusStage: 'EN_ATTENTE' });
+    await expect(stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(), fauxFichier))
+      .rejects.toThrow('déjà un renouvellement');
+  });
+
+  test('autorise une annulation pour un stage SUSPENDU', async () => {
     const stage = await creerStage(direction, candidat.idcandidats, { statusStage: 'SUSPENDU' });
-
-    const demande = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, {
-      type: 'ANNULATION', motif: 'Un motif', dateDebut: '2026-02-01',
-    }, fauxFichier);
-
+    const demande = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, annulation(), fauxFichier);
     expect(demande.type).toBe('ANNULATION');
+    expect(demande.dateReprise).toBeNull();
   });
 
   test('refuse une seconde demande tant qu\'une est en attente', async () => {
-    const direction = await Direction.create({ nom: 'D1', accronyme: 'D1' });
-    const candidat = await creerCandidat();
     const stage = await creerStage(direction, candidat.idcandidats);
-    await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, { type: 'SUSPENSION', motif: 'Un motif', dateDebut: '2026-02-01' }, fauxFichier);
-
-    await expect(
-      stageService.createDemandeModification(candidat.idcandidats, stage.idstage, { type: 'SUSPENSION', motif: 'Un motif', dateDebut: '2026-02-01' }, fauxFichier)
-    ).rejects.toThrow('déjà en attente');
+    await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(), fauxFichier);
+    await expect(stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(), fauxFichier))
+      .rejects.toThrow('déjà en attente');
   });
 
   test('refuse sans lettre manuscrite', async () => {
-    const direction = await Direction.create({ nom: 'D1', accronyme: 'D1' });
-    const candidat = await creerCandidat();
     const stage = await creerStage(direction, candidat.idcandidats);
-
-    await expect(
-      stageService.createDemandeModification(candidat.idcandidats, stage.idstage, { type: 'SUSPENSION', motif: 'Un motif', dateDebut: '2026-02-01' }, {})
-    ).rejects.toThrow('La demande manuscrite est requise');
+    await expect(stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(), {}))
+      .rejects.toThrow('La demande manuscrite est requise');
   });
 
   test('refuse l\'accès à un stage qui n\'appartient pas au candidat (IDOR)', async () => {
-    const direction = await Direction.create({ nom: 'D1', accronyme: 'D1' });
-    const candidatProprietaire = await creerCandidat();
-    const candidatAttaquant = await creerCandidat();
-    const stage = await creerStage(direction, candidatProprietaire.idcandidats);
-
-    await expect(
-      stageService.createDemandeModification(candidatAttaquant.idcandidats, stage.idstage, { type: 'SUSPENSION', motif: 'Un motif', dateDebut: '2026-02-01' }, fauxFichier)
-    ).rejects.toThrow('ne vous appartient pas');
+    const autre = await creerCandidat();
+    const stage = await creerStage(direction, candidat.idcandidats);
+    await expect(stageService.createDemandeModification(autre.idcandidats, stage.idstage, suspension(), fauxFichier))
+      .rejects.toThrow('ne vous appartient pas');
   });
 });
 
 describe('annulerDemandeModification', () => {
-  test('le candidat peut annuler sa propre demande EN_ATTENTE', async () => {
-    const direction = await Direction.create({ nom: 'D1', accronyme: 'D1' });
-    const candidat = await creerCandidat();
+  test('le candidat peut retirer sa propre demande EN_ATTENTE', async () => {
     const stage = await creerStage(direction, candidat.idcandidats);
-    const demande = await stageService.createDemandeModification(
-      candidat.idcandidats, stage.idstage, { type: 'SUSPENSION', motif: 'Un motif', dateDebut: '2026-02-01' }, fauxFichier
-    );
-
+    const demande = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(), fauxFichier);
     const result = await stageService.annulerDemandeModification(candidat.idcandidats, demande.id);
-
     expect(result.del).toBe(1);
   });
 
   test('refuse un candidat qui n\'est pas propriétaire de la demande (IDOR)', async () => {
-    const direction = await Direction.create({ nom: 'D1', accronyme: 'D1' });
-    const proprietaire = await creerCandidat();
-    const attaquant = await creerCandidat();
-    const stage = await creerStage(direction, proprietaire.idcandidats);
-    const demande = await stageService.createDemandeModification(
-      proprietaire.idcandidats, stage.idstage, { type: 'SUSPENSION', motif: 'Un motif', dateDebut: '2026-02-01' }, fauxFichier
-    );
-
-    await expect(
-      stageService.annulerDemandeModification(attaquant.idcandidats, demande.id)
-    ).rejects.toThrow('Action non autorisée');
+    const autre = await creerCandidat();
+    const stage = await creerStage(direction, candidat.idcandidats);
+    const demande = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(), fauxFichier);
+    await expect(stageService.annulerDemandeModification(autre.idcandidats, demande.id)).rejects.toThrow('Action non autorisée');
   });
 
-  test('refuse l\'annulation d\'une demande déjà traitée', async () => {
-    const direction = await Direction.create({ nom: 'D1', accronyme: 'D1' });
-    const agent = await creerAgent(direction.iddirection);
-    const candidat = await creerCandidat();
+  test('refuse le retrait d\'une demande déjà traitée', async () => {
     const stage = await creerStage(direction, candidat.idcandidats);
-    const demande = await stageService.createDemandeModification(
-      candidat.idcandidats, stage.idstage, { type: 'SUSPENSION', motif: 'Un motif', dateDebut: '2026-02-01' }, fauxFichier
-    );
-    await stageService.evaluerDemandeModification(demande.id, { status: 'APPROUVEE' }, agent.matricule, { agentId: agent.idagents, isSystemRole: false });
-
-    await expect(
-      stageService.annulerDemandeModification(candidat.idcandidats, demande.id)
-    ).rejects.toThrow('Seules les demandes en attente peuvent être annulées');
+    const demande = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(), fauxFichier);
+    await stageService.evaluerDemandeModification(demande.id, { status: 'APPROUVEE' }, 'rh', RH);
+    await expect(stageService.annulerDemandeModification(candidat.idcandidats, demande.id))
+      .rejects.toThrow('Seules les demandes en attente peuvent être annulées');
   });
 });
 
 describe('evaluerDemandeModification', () => {
-  test('APPROUVER une SUSPENSION fait passer le stage en SUSPENDU', async () => {
-    const direction = await Direction.create({ nom: 'D1', accronyme: 'D1' });
-    const candidat = await creerCandidat();
+  test('approuver une suspension future la programme : le stage reste EN_COURS', async () => {
     const stage = await creerStage(direction, candidat.idcandidats);
-    const demande = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, { type: 'SUSPENSION', motif: 'Un motif', dateDebut: '2026-02-01' }, fauxFichier);
-    const agent = await creerAgent(direction.iddirection);
+    const demande = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(), fauxFichier);
 
-    await stageService.evaluerDemandeModification(demande.id, { status: 'APPROUVEE' }, agent.matricule, { agentId: agent.idagents, isSystemRole: false });
+    const decidee = await stageService.evaluerDemandeModification(demande.id, { status: 'APPROUVEE' }, 'rh', RH);
 
-    await stage.reload();
-    expect(stage.statusStage).toBe('SUSPENDU');
-  });
-
-  test('APPROUVER une ANNULATION fait passer le stage en ANNULE (pas SUSPENDU)', async () => {
-    const direction = await Direction.create({ nom: 'D1', accronyme: 'D1' });
-    const candidat = await creerCandidat();
-    const stage = await creerStage(direction, candidat.idcandidats, { statusStage: 'SUSPENDU' });
-    const demande = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, { type: 'ANNULATION', motif: 'Un motif', dateDebut: '2026-02-01' }, fauxFichier);
-    const agent = await creerAgent(direction.iddirection);
-
-    await stageService.evaluerDemandeModification(demande.id, { status: 'APPROUVEE' }, agent.matricule, { agentId: agent.idagents, isSystemRole: false });
-
-    await stage.reload();
-    expect(stage.statusStage).toBe('ANNULE');
-  });
-
-  test('REJETER une demande ne change pas le statut du stage', async () => {
-    const direction = await Direction.create({ nom: 'D1', accronyme: 'D1' });
-    const candidat = await creerCandidat();
-    const stage = await creerStage(direction, candidat.idcandidats);
-    const demande = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, { type: 'SUSPENSION', motif: 'Un motif', dateDebut: '2026-02-01' }, fauxFichier);
-    const agent = await creerAgent(direction.iddirection);
-
-    await stageService.evaluerDemandeModification(demande.id, { status: 'REJETEE', reponse_drh: 'Motif insuffisant' }, agent.matricule, { agentId: agent.idagents, isSystemRole: false });
-
+    expect(decidee.dateDebutRetenue).toBe(dansJours(5));
+    expect(decidee.dateRepriseRetenue).toBe(dansJours(20));
+    expect(decidee.appliqueeLe).toBeNull();
     await stage.reload();
     expect(stage.statusStage).toBe('EN_COURS');
   });
 
-  test('refuse de réévaluer une demande déjà traitée', async () => {
-    const direction = await Direction.create({ nom: 'D1', accronyme: 'D1' });
-    const candidat = await creerCandidat();
+  test('l\'agent RH peut retenir une autre date : appliquée tout de suite si elle est arrivée', async () => {
     const stage = await creerStage(direction, candidat.idcandidats);
-    const demande = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, { type: 'SUSPENSION', motif: 'Un motif', dateDebut: '2026-02-01' }, fauxFichier);
-    const agent = await creerAgent(direction.iddirection);
-    await stageService.evaluerDemandeModification(demande.id, { status: 'APPROUVEE' }, agent.matricule, { agentId: agent.idagents, isSystemRole: false });
+    const demande = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(), fauxFichier);
 
-    await expect(
-      stageService.evaluerDemandeModification(demande.id, { status: 'REJETEE' }, agent.matricule, { agentId: agent.idagents, isSystemRole: false })
-    ).rejects.toThrow('déjà été traitée');
+    const decidee = await stageService.evaluerDemandeModification(demande.id, {
+      status: 'APPROUVEE', dateDebutRetenue: AUJOURDHUI, dateRepriseRetenue: dansJours(10),
+    }, 'rh', RH);
+
+    expect(decidee.dateDebutRetenue).toBe(AUJOURDHUI);
+    expect(decidee.appliqueeLe).not.toBeNull();
+    expect(decidee.dateFinAvantSuspension).toBe(dansJours(60));
+    await stage.reload();
+    expect(stage.statusStage).toBe('SUSPENDU');
   });
 
-  test('refuse un agent d\'une autre direction', async () => {
-    const direction1 = await Direction.create({ nom: 'D1', accronyme: 'D1' });
-    const direction2 = await Direction.create({ nom: 'D2', accronyme: 'D2' });
-    const candidat = await creerCandidat();
-    const stage = await creerStage(direction1, candidat.idcandidats);
-    const demande = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, { type: 'SUSPENSION', motif: 'Un motif', dateDebut: '2026-02-01' }, fauxFichier);
-    const agent = await creerAgent(direction2.iddirection);
+  test('refuse des dates retenues incohérentes', async () => {
+    const stage = await creerStage(direction, candidat.idcandidats);
+    const demande = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(), fauxFichier);
+    await expect(stageService.evaluerDemandeModification(demande.id, {
+      status: 'APPROUVEE', dateDebutRetenue: dansJours(10), dateRepriseRetenue: dansJours(8),
+    }, 'rh', RH)).rejects.toThrow('postérieure');
+  });
 
-    await expect(
-      stageService.evaluerDemandeModification(demande.id, { status: 'APPROUVEE' }, agent.matricule, { agentId: agent.idagents, isSystemRole: false })
-    ).rejects.toThrow('ne relève pas de votre direction');
+  test('approuver une annulation à la date du jour : stage ANNULE', async () => {
+    const stage = await creerStage(direction, candidat.idcandidats, { statusStage: 'SUSPENDU' });
+    const demande = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, annulation(), fauxFichier);
+    await stageService.evaluerDemandeModification(demande.id, { status: 'APPROUVEE', dateDebutRetenue: AUJOURDHUI }, 'rh', RH);
+    await stage.reload();
+    expect(stage.statusStage).toBe('ANNULE');
+  });
+
+  test('rejeter exige un motif et ne change pas le stage', async () => {
+    const stage = await creerStage(direction, candidat.idcandidats);
+    const demande = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(), fauxFichier);
+    await expect(stageService.evaluerDemandeModification(demande.id, { status: 'REJETEE' }, 'rh', RH))
+      .rejects.toThrow('motif du rejet');
+
+    await stageService.evaluerDemandeModification(demande.id, { status: 'REJETEE', reponse_drh: 'Pièces insuffisantes' }, 'rh', RH);
+    await stage.reload();
+    expect(stage.statusStage).toBe('EN_COURS');
+  });
+
+  test('refuse de décider deux fois', async () => {
+    const stage = await creerStage(direction, candidat.idcandidats);
+    const demande = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(), fauxFichier);
+    await stageService.evaluerDemandeModification(demande.id, { status: 'APPROUVEE' }, 'rh', RH);
+    await expect(stageService.evaluerDemandeModification(demande.id, { status: 'REJETEE', reponse_drh: 'x' }, 'rh', RH))
+      .rejects.toThrow('déjà été traitée');
+  });
+
+  test('un agent sans lecture globale reste cloisonné à sa direction', async () => {
+    const autreDirection = await Direction.create({ nom: 'D2', accronyme: 'D2' });
+    const stage = await creerStage(direction, candidat.idcandidats);
+    const demande = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(), fauxFichier);
+    const agent = await creerAgent(autreDirection.iddirection);
+    await expect(stageService.evaluerDemandeModification(demande.id, { status: 'APPROUVEE' }, agent.matricule,
+      { agentId: agent.idagents, isSystemRole: false })).rejects.toThrow('ne relève pas de votre direction');
+  });
+});
+
+describe('getAllDemandesModification', () => {
+  test('un agent sans lecture globale ne voit que ses directions', async () => {
+    const autreDirection = await Direction.create({ nom: 'D2', accronyme: 'D2' });
+    const s1 = await creerStage(direction, candidat.idcandidats);
+    const s2 = await creerStage(autreDirection, candidat.idcandidats);
+    await stageService.createDemandeModification(candidat.idcandidats, s1.idstage, suspension(), fauxFichier);
+    await stageService.createDemandeModification(candidat.idcandidats, s2.idstage, annulation(), fauxFichier);
+    const agent = await creerAgent(direction.iddirection);
+
+    const vues = await stageService.getAllDemandesModification({}, { agentId: agent.idagents, isSystemRole: false });
+    expect(vues.map(d => d.stage_idstage)).toEqual([s1.idstage]);
+    expect(await stageService.getAllDemandesModification({}, RH)).toHaveLength(2);
+  });
+});
+
+describe('traiterDemandesModificationProgrammees (job)', () => {
+  test('applique une suspension arrivée à sa date puis reprend en reportant la fin', async () => {
+    const stage = await creerStage(direction, candidat.idcandidats);
+    const demande = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(), fauxFichier);
+    await stageService.evaluerDemandeModification(demande.id, { status: 'APPROUVEE' }, 'rh', RH);
+
+    // La date de début arrive : on la ramène à aujourd'hui (14 jours de suspension, reprise dans 14 jours)
+    await DemandeModificationStage.update({ dateDebutRetenue: AUJOURDHUI, dateRepriseRetenue: dansJours(14) }, { where: { id: demande.id } });
+    expect(await stageService.traiterDemandesModificationProgrammees()).toEqual({ appliquees: 1, reprises: 0 });
+    await stage.reload();
+    expect(stage.statusStage).toBe('SUSPENDU');
+
+    // La reprise arrive (les dates sont décalées pour simuler le passage du temps)
+    await DemandeModificationStage.update({ dateDebutRetenue: dansJours(-14), dateRepriseRetenue: AUJOURDHUI }, { where: { id: demande.id } });
+    expect(await stageService.traiterDemandesModificationProgrammees()).toEqual({ appliquees: 0, reprises: 1 });
+    await stage.reload();
+    expect(stage.statusStage).toBe('EN_COURS');
+    expect(stage.dateFinEffective).toBe(dansJours(74)); // 60 + 14 jours de suspension
+
+    // Rien à refaire au passage suivant
+    expect(await stageService.traiterDemandesModificationProgrammees()).toEqual({ appliquees: 0, reprises: 0 });
+  });
+
+  test('une annulation pendant la suspension empêche la reprise', async () => {
+    const stage = await creerStage(direction, candidat.idcandidats);
+    const s = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(), fauxFichier);
+    await stageService.evaluerDemandeModification(s.id, { status: 'APPROUVEE', dateDebutRetenue: AUJOURDHUI, dateRepriseRetenue: dansJours(30) }, 'rh', RH);
+    const a = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, annulation(), fauxFichier);
+    await stageService.evaluerDemandeModification(a.id, { status: 'APPROUVEE', dateDebutRetenue: AUJOURDHUI }, 'rh', RH);
+
+    await DemandeModificationStage.update({ dateRepriseRetenue: AUJOURDHUI }, { where: { id: s.id } });
+    expect(await stageService.traiterDemandesModificationProgrammees()).toEqual({ appliquees: 0, reprises: 0 });
+    await stage.reload();
+    expect(stage.statusStage).toBe('ANNULE');
   });
 });

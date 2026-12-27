@@ -1296,13 +1296,31 @@ const getDemandeModificationFichier = (field) => async (req, res) => {
 };
 
 /**
+ * Suspensions / annulations : seuls l'admin et les agents RH (rôle à lecture globale avec
+ * VALIDER ou REJETER sur SUSPENSION_STAGE) décident ; la direction du stage est informée.
+ */
+const peutDeciderModification = async (user) => {
+  if (getUserRoles(user).includes('ADMIN')) return true;
+  return hasGlobalActionAccess(user, 'SUSPENSION_STAGE', ['VALIDER', 'REJETER']);
+};
+
+/**
  * Obtenir toutes les demandes de modification (agents)
  * GET /api/stages/demandes-modification
  */
 const getAllDemandesModification = async (req, res) => {
   try {
-    const demandes = await stageService.getAllDemandesModification(req.query);
-    return success(res, demandes, 'Demandes de modification récupérées avec succès');
+    const agentContext = getAgentContext(req.user);
+    if (!agentContext.isSystemRole && await hasGlobalReadAccess(req.user, 'SUSPENSION_STAGE')) {
+      agentContext.isSystemRole = true;
+    }
+    const [demandes, peutDecider] = await Promise.all([
+      stageService.getAllDemandesModification(req.query, agentContext),
+      peutDeciderModification(req.user),
+    ]);
+    // Le droit de décider (agents RH / admin) accompagne chaque ligne pour les écrans
+    const data = demandes.map(d => ({ ...d.toJSON(), peutDecider }));
+    return success(res, data, 'Demandes de modification récupérées avec succès');
   } catch (err) {
     return error(res, err.message, 500);
   }
@@ -1314,6 +1332,9 @@ const getAllDemandesModification = async (req, res) => {
  */
 const evaluerDemandeModification = async (req, res) => {
   try {
+    if (!(await peutDeciderModification(req.user))) {
+      return error(res, 'Seuls les agents RH et l\'administrateur décident des suspensions et des annulations', 403);
+    }
     const demande = await stageService.evaluerDemandeModification(
       req.params.id,
       req.body,
@@ -1326,7 +1347,13 @@ const evaluerDemandeModification = async (req, res) => {
       action:   req.body.status === 'APPROUVEE' ? 'DEMANDE_MODIF_APPROUVEE' : 'DEMANDE_MODIF_REJETEE',
       module:   'SUSPENSION_STAGE',
       entityId: parseInt(req.params.id),
-      details:  { status: req.body.status, reponse_drh: req.body.reponse_drh || null },
+      details:  {
+        status: req.body.status,
+        reponse_drh: req.body.reponse_drh || null,
+        type: demande.type,
+        dateDebutRetenue: demande.dateDebutRetenue,
+        dateRepriseRetenue: demande.dateRepriseRetenue,
+      },
       ip: req.ip,
     });
     return success(res, demande, 'Demande de modification évaluée avec succès');

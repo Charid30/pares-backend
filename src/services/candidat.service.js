@@ -353,9 +353,12 @@ const getMesDemandesStage = async (candidatId) => {
       {
         model: DemandeModificationStage,
         as: 'demandesModification',
-        where: { status: 'EN_ATTENTE', del: 0 },
+        where: { del: 0 },
         required: false,
-        attributes: ['id', 'type', 'dateDebut', 'createdDate'],
+        attributes: [
+          'id', 'type', 'status', 'dateDebut', 'dateReprise', 'dateDebutRetenue', 'dateRepriseRetenue',
+          'reponse_drh', 'createdDate', 'processedDate', 'appliqueeLe', 'repriseLe',
+        ],
       },
       {
         model: AutorisationRenouvellementStage,
@@ -439,9 +442,11 @@ const getMesDemandesStage = async (candidatId) => {
     const convention = stage.documents && stage.documents.length > 0 ? stage.documents[0] : null;
 
     // Demande de modification (suspension/annulation) en attente, le cas échéant
-    const demandeModif = stage.demandesModification && stage.demandesModification.length > 0
-      ? stage.demandesModification[0]
-      : null;
+    const demandesModif = [...(stage.demandesModification || [])]
+      .sort((a, b) => new Date(b.createdDate) - new Date(a.createdDate));
+    const demandeModif = demandesModif.find(d => d.status === 'EN_ATTENTE') || null;
+    // Dernière décision de la DRH (suspension programmée / en cours, annulation, rejet)
+    const decisionModif = demandesModif.find(d => d.status !== 'EN_ATTENTE') || null;
 
     return {
       idstage: stage.idstage,
@@ -471,7 +476,19 @@ const getMesDemandesStage = async (candidatId) => {
       dernierDiplome_filename: stage.dernierDiplome_filename,
       // Demande de modification en attente (null si aucune)
       demandeModifEnCours: demandeModif
-        ? { id: demandeModif.id, type: demandeModif.type, dateDebut: demandeModif.dateDebut, createdDate: demandeModif.createdDate }
+        ? {
+          id: demandeModif.id, type: demandeModif.type, dateDebut: demandeModif.dateDebut,
+          dateReprise: demandeModif.dateReprise, createdDate: demandeModif.createdDate,
+        }
+        : null,
+      // Dernière décision sur une suspension / annulation (dates retenues ou motif du rejet)
+      decisionModif: decisionModif
+        ? {
+          id: decisionModif.id, type: decisionModif.type, status: decisionModif.status,
+          dateDebutRetenue: decisionModif.dateDebutRetenue, dateRepriseRetenue: decisionModif.dateRepriseRetenue,
+          motif: decisionModif.reponse_drh, processedDate: decisionModif.processedDate,
+          appliquee: !!decisionModif.appliqueeLe, reprise: !!decisionModif.repriseLe,
+        }
         : null,
       // Autorisation de renouvellement active (null si aucune valide)
       autorisationRenouvellement: (() => {
