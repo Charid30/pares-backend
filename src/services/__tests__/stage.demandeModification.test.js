@@ -283,3 +283,49 @@ describe('traiterDemandesModificationProgrammees (job)', () => {
     expect(stage.statusStage).toBe('ANNULE');
   });
 });
+
+describe('getStagesSuivi (jours restants et durée cumulée)', () => {
+  const suivi = async () => (await stageService.getStagesSuivi({})).items[0];
+
+  test('suspendu : le stage reste dans le suivi, décompte arrêté et fin reportée', async () => {
+    const stage = await creerStage(direction, candidat.idcandidats);
+    const d = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(), fauxFichier);
+    await stageService.evaluerDemandeModification(d.id,
+      { status: 'APPROUVEE', dateDebutRetenue: AUJOURDHUI, dateRepriseRetenue: dansJours(14) }, 'rh', RH);
+    // Dix jours plus tard : toujours 60 jours à faire
+    await DemandeModificationStage.update(
+      { dateDebutRetenue: dansJours(-10), dateRepriseRetenue: dansJours(4), dateFinAvantSuspension: dansJours(50) }, { where: { id: d.id } });
+    await Stage.update({ dateFinEffective: dansJours(50) }, { where: { idstage: stage.idstage } });
+
+    expect((await stageService.getStagesSuivi({})).totalSuspendus).toBe(1);
+    expect(await suivi()).toMatchObject({
+      suspendu: true, joursRestants: 60, dateFinPrevue: dansJours(64),
+      suspension: { dateDebut: dansJours(-10), dateReprise: dansJours(4) },
+    });
+  });
+
+  test('après la reprise : fin reportée, jours de suspension hors de la durée cumulée', async () => {
+    const stage = await creerStage(direction, candidat.idcandidats);
+    const avant = await suivi();
+    const d = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(), fauxFichier);
+    await stageService.evaluerDemandeModification(d.id,
+      { status: 'APPROUVEE', dateDebutRetenue: AUJOURDHUI, dateRepriseRetenue: dansJours(14) }, 'rh', RH);
+    await DemandeModificationStage.update({ dateDebutRetenue: dansJours(-14), dateRepriseRetenue: AUJOURDHUI }, { where: { id: d.id } });
+    await stageService.traiterDemandesModificationProgrammees();
+
+    const apres = await suivi();
+    expect(apres).toMatchObject({ suspendu: false, suspension: null, joursSuspendus: 14, dateFinPrevue: dansJours(74) });
+    expect(apres.joursRestants).toBe(avant.joursRestants + 14);
+    expect(apres.moisConsommes).toBe(avant.moisConsommes);
+  });
+
+  test('suspension programmée : décompte inchangé, report annoncé', async () => {
+    const stage = await creerStage(direction, candidat.idcandidats);
+    const avant = await suivi();
+    const d = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(), fauxFichier);
+    await stageService.evaluerDemandeModification(d.id, { status: 'APPROUVEE' }, 'rh', RH);
+    expect(await suivi()).toMatchObject({
+      suspendu: false, joursRestants: avant.joursRestants, dateFinPrevue: dansJours(75), suspension: { dateDebut: dansJours(5) },
+    });
+  });
+});

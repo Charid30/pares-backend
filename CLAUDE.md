@@ -396,6 +396,9 @@ pares-frontend/src/features/dashboard/
   `stageStatusJob`) passe le stage SUSPENDU / ANNULE (`appliqueeLe`). **Reprise** à la date retenue : EN_COURS et **fin reportée** du
   nombre de jours de suspension (ancienne fin dans `dateFinAvantSuspension`, `repriseLe`). Une annulation pendant la suspension
   empêche la reprise.
+- **Suivi des stages** (`getStagesSuivi`, admin et agent) : un stage SUSPENDU y reste, décompte arrêté (`joursRestants` = jours à
+  faire à la reprise) et fin reportée (`dateFinPrevue`) ; après la reprise, les jours de suspension (`joursSuspendus`) ne comptent
+  pas dans la durée cumulée. Les limites de 6 mois (`limitesStage.util.js`) comptent encore les dates réelles, suspension comprise.
 - Notifications : nouvelle demande → agents RH (e-mail + in-app/push) et direction (in-app) ; décision → candidat (e-mail + in-app/push)
   et direction ; suspension effective et reprise → candidat. Journal `DEMANDE_MODIF_APPROUVEE` / `_REJETEE` avec les dates retenues.
 - Tant qu'une suspension approuvée n'a pas repris (ou après une annulation approuvée) : ni nouvelle suspension, ni renouvellement

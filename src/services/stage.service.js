@@ -2508,11 +2508,36 @@ const calculerDureeChaine = async (candidatId, stageRacineId) => {
 };
 
 /**
- * Récupère tous les stages EN_COURS avec leur durée cumulée (pour l'onglet suivi admin)
+ * Suspensions approuvées de plusieurs stages (suivi des stages) : jours déjà suspendus (la fin a été reportée d'autant
+ * à la reprise) et suspension en cours ou programmée.
+ * @param {number[]} stageIds
+ * @returns {Promise<Map<number, { joursSuspendus: number, active: object|null, prevue: object|null }>>}
+ */
+const getSuspensionsParStage = async (stageIds) => {
+  const infos = new Map(stageIds.map(id => [id, { joursSuspendus: 0, active: null, prevue: null }]));
+  if (stageIds.length === 0) return infos;
+  const demandes = await DemandeModificationStage.findAll({
+    where: { stage_idstage: { [Op.in]: stageIds }, del: 0, status: 'APPROUVEE', type: 'SUSPENSION' },
+  });
+  for (const d of demandes) {
+    const info = infos.get(d.stage_idstage);
+    if (!d.appliqueeLe) info.prevue = d;
+    else if (!d.repriseLe) info.active = d;
+    else if (d.dateFinAvantSuspension) {
+      info.joursSuspendus += ecartJours(dateIso(d.dateDebutRetenue), dateIso(d.dateRepriseRetenue));
+    }
+  }
+  return infos;
+};
+
+/**
+ * Récupère tous les stages EN_COURS ou SUSPENDU avec leur durée cumulée (suivi admin et agent).
+ * Suspension : le décompte s'arrête (jours qu'il restera à faire à la reprise) et la fin prévue est reportée ;
+ * les jours de suspension ne comptent pas dans la durée cumulée.
  */
 const getStagesSuivi = async (filters = {}) => {
   const where = {
-    statusStage: 'EN_COURS',
+    statusStage: { [Op.in]: ['EN_COURS', 'SUSPENDU'] },
     del: 0,
   };
 
@@ -2544,13 +2569,15 @@ const getStagesSuivi = async (filters = {}) => {
 
   // Précharger tous les stages des candidats concernés en une seule requête
   const candidatIds = [...new Set(stages.map(s => s.candidats_idcandidats))];
-  const CHAIN_STATUSES = ['EN_ATTENTE', 'EN_COURS_DE_TRAITEMENT', 'ACCEPTE', 'EN_COURS', 'TERMINE', 'EXPIRE', 'RAPPORT_SOUMIS'];
+  const CHAIN_STATUSES = ['EN_ATTENTE', 'EN_COURS_DE_TRAITEMENT', 'ACCEPTE', 'EN_COURS', 'SUSPENDU', 'TERMINE', 'EXPIRE', 'RAPPORT_SOUMIS'];
   const chainStages = candidatIds.length > 0
     ? await Stage.findAll({
         where: { candidats_idcandidats: { [Op.in]: candidatIds }, del: 0, statusStage: { [Op.in]: CHAIN_STATUSES } },
         attributes: ['idstage', 'stage_parent_idstage', 'dateDebutEffective', 'dateFinEffective', 'dureeStage', 'statusStage', 'candidats_idcandidats', 'createdDate'],
       })
     : [];
+
+  const suspensions = await getSuspensionsParStage(chainStages.map(s => s.idstage));
 
   // Index en mémoire pour traversal sans DB
   const stageById = {};
@@ -2575,17 +2602,20 @@ const getStagesSuivi = async (filters = {}) => {
     if (!racine.dateDebutEffective) {
       return { dureeTotaleJours: 0, dureeTotaleMois: 0, dateDebutChaine: null, dateFinChaine: null, dateMinRepos: null };
     }
-    // Descendre jusqu'au dernier maillon
+    // Descendre jusqu'au dernier maillon (les jours de suspension ne sont pas des jours de stage)
     let dernier = racine;
+    let joursSuspendus = suspensions.get(racine.idstage).joursSuspendus;
     while (true) {
       const enfants = stagesByParent[dernier.idstage];
       if (!enfants || !enfants.length) break;
       dernier = enfants.sort((a, b) => new Date(b.createdDate) - new Date(a.createdDate))[0];
+      joursSuspendus += suspensions.get(dernier.idstage).joursSuspendus;
     }
-    return calculerDureeEtRepos(racine.dateDebutEffective, dernier.dateFinEffective);
+    const duree = calculerDureeEtRepos(racine.dateDebutEffective, dernier.dateFinEffective);
+    return { ...duree, dureeTotaleJours: Math.max(0, duree.dureeTotaleJours - joursSuspendus) };
   };
 
-  // Pour chaque stage EN_COURS, calculer la durée cumulée de la chaîne
+  // Pour chaque stage, calculer la durée cumulée de la chaîne
   const allItems = stages.map((stage) => {
     const stageJson = stage.toJSON();
 
@@ -2599,6 +2629,25 @@ const getStagesSuivi = async (filters = {}) => {
       const dateFin = new Date(stageJson.dateFinEffective);
       const aujourd = new Date();
       joursRestants = Math.ceil((dateFin - aujourd) / (1000 * 60 * 60 * 24));
+    }
+
+    // Suspendu : décompte arrêté au début de la suspension, fin reportée de sa durée (même calcul qu'à la reprise)
+    const suspendu = stageJson.statusStage === 'SUSPENDU';
+    const { joursSuspendus, active, prevue } = suspensions.get(stageJson.idstage)
+      || { joursSuspendus: 0, active: null, prevue: null };
+    const suspension = suspendu ? active : prevue;
+    let dateFinPrevue = stageJson.dateFinEffective;
+    if (suspension) {
+      const finAvant = dateIso(suspension.dateFinAvantSuspension) || dateIso(stageJson.dateFinEffective);
+      const debut = dateIso(suspension.dateDebutRetenue);
+      if (finAvant) {
+        dateFinPrevue = ajouterJours(finAvant, ecartJours(debut, dateIso(suspension.dateRepriseRetenue)));
+        if (suspendu) joursRestants = Math.max(0, ecartJours(debut, finAvant));
+      }
+    } else if (suspendu) {
+      // Ancien stage suspendu sans dates : décompte et fin inconnus
+      joursRestants = null;
+      dateFinPrevue = null;
     }
 
     // Calculer les mois déjà consommés dans la chaîne
@@ -2622,6 +2671,13 @@ const getStagesSuivi = async (filters = {}) => {
       moisRestantsAvantLimit: Math.max(0, Math.round((6 - moisConsommes) * 10) / 10),
       renouvellementPossible: moisConsommes < 6,
       joursRestants,
+      // Suspension en cours (suspendu) ou programmée, et jours déjà suspendus avant
+      suspendu,
+      suspension: suspension
+        ? { dateDebut: suspension.dateDebutRetenue, dateReprise: suspension.dateRepriseRetenue }
+        : null,
+      joursSuspendus,
+      dateFinPrevue,
     };
   });
 
@@ -2636,6 +2692,7 @@ const getStagesSuivi = async (filters = {}) => {
   return {
     items,
     total,
+    totalSuspendus: allItems.filter(s => s.suspendu).length,
     page,
     totalPages,
     limit,
