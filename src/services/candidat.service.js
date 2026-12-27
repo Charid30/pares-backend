@@ -21,7 +21,7 @@ const {
 const { estEmailJetable } = require('../utils/emailsJetables');
 const emailService = require('./email.service');
 const notifService = require('./notification.service');
-const { calculerDateFin, enrichirAvecChaine } = require('./stage.service');
+const { calculerDateFin, enrichirAvecChaine, finStageReportee } = require('./stage.service');
 const autorisationDemande = require('./autorisationDemande.service');
 const {
   verifierLimitesStage, calculerPause, moisDansService, joursAcceptesParAnnee, versMois, retirerSuspensions,
@@ -358,7 +358,7 @@ const getMesDemandesStage = async (candidatId) => {
         required: false,
         attributes: [
           'id', 'type', 'status', 'dateDebut', 'dateReprise', 'dateDebutRetenue', 'dateRepriseRetenue',
-          'reponse_drh', 'createdDate', 'processedDate', 'appliqueeLe', 'repriseLe',
+          'reponse_drh', 'createdDate', 'processedDate', 'appliqueeLe', 'repriseLe', 'dateFinAvantSuspension',
         ],
       },
       {
@@ -487,6 +487,7 @@ const getMesDemandesStage = async (candidatId) => {
         ? {
           id: decisionModif.id, type: decisionModif.type, status: decisionModif.status,
           dateDebutRetenue: decisionModif.dateDebutRetenue, dateRepriseRetenue: decisionModif.dateRepriseRetenue,
+          dateFinReportee: finStageReportee(decisionModif, stage),
           motif: decisionModif.reponse_drh, processedDate: decisionModif.processedDate,
           appliquee: !!decisionModif.appliqueeLe, reprise: !!decisionModif.repriseLe,
         }

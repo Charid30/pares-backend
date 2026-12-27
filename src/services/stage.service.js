@@ -3010,6 +3010,13 @@ const ajouterJours = (iso, n) => {
 };
 const ecartJours = (debutIso, finIso) =>
   Math.round((new Date(`${finIso}T00:00:00Z`) - new Date(`${debutIso}T00:00:00Z`)) / 86400000);
+/** Fin du stage après une suspension : fin d'avant la suspension + jours suspendus ; null pour une annulation. */
+const finStageReportee = (demande, stage) => {
+  const fin = dateIso(demande.dateFinAvantSuspension) || dateIso(stage?.dateFinEffective);
+  const debut = dateIso(demande.dateDebutRetenue);
+  const reprise = dateIso(demande.dateRepriseRetenue);
+  return demande.type === 'SUSPENSION' && fin && debut && reprise ? ajouterJours(fin, ecartJours(debut, reprise)) : null;
+};
 const dateFr = (iso) => (iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '—');
 
 const LIEN_CANDIDAT_STAGES = () => `${process.env.FRONTEND_URL || 'http://localhost:4200'}/dashboard/candidat/mes-stages`;
@@ -3273,9 +3280,7 @@ const reprendreStageSuspendu = async (demande) => {
     return false;
   }
 
-  const finAvant = dateIso(demande.dateFinAvantSuspension) || dateIso(stage.dateFinEffective);
-  const jours = ecartJours(dateIso(demande.dateDebutRetenue), dateIso(demande.dateRepriseRetenue));
-  const nouvelleFin = finAvant ? ajouterJours(finAvant, jours) : null;
+  const nouvelleFin = finStageReportee(demande, stage);
 
   await demande.update({ repriseLe: maintenant });
   await stage.update({
@@ -3591,6 +3596,7 @@ module.exports = {
   getAllDemandesModification,
   evaluerDemandeModification,
   traiterDemandesModificationProgrammees,
+  finStageReportee,
 
   // Autorisation de renouvellement
   autoriserRenouvellementStage,

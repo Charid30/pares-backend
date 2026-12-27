@@ -855,7 +855,11 @@ const onDemandeModificationDecidee = async (demande, stage, candidat) => {
     if (approuvee) {
       lignes.push({ label: 'Période retenue', value: periodeModif(demande.type, demande.dateDebutRetenue, demande.dateRepriseRetenue) });
       if (demande.type === 'SUSPENSION') {
-        lignes.push({ label: 'Date de fin', value: 'reportée de la durée de la suspension, à la reprise' });
+        const fin = require('./stage.service').finStageReportee(demande, stage);
+        lignes.push({
+          label: 'Nouvelle fin du stage',
+          value: fin ? fin.split('-').reverse().join('/') : 'reportée de la durée de la suspension, à la reprise',
+        });
       }
     }
     await sendDecisionEmail(candidat, `${libelle} de stage`, approuvee ? 'ACCEPTE' : 'REJETE', lignes, urlSuivi, demande.reponse_drh);

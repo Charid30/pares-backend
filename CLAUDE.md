@@ -420,6 +420,7 @@ pares-frontend/src/features/dashboard/
   (serveur et boutons candidat). Page Stages de l'admin : bouton flottant en bas à droite vers les demandes à traiter.
 - Écran **commun** admin / agent : `shared/components/suspensions-gestion` (cartes, onglets À traiter / Programmées / En suspension /
   Reprises-annulés / Rejetées, détail avec frise et décision). Candidat : `decisionModif` (dernière décision) dans « Mes stages ».
+  La **nouvelle fin du stage** est affichée dès l'approbation (détail, bandeau et e-mail du candidat : `finStageReportee`).
   Test : `stage.demandeModification.test.js`.
 
 ## Règles métier : renouvellement (validées le 2026-10-14)

@@ -172,6 +172,16 @@ describe('evaluerDemandeModification', () => {
     expect(stage.statusStage).toBe('EN_COURS');
   });
 
+  test('le candidat voit la nouvelle fin de son stage dès l\'approbation', async () => {
+    const stage = await creerStage(direction, candidat.idcandidats);
+    const demande = await stageService.createDemandeModification(stage.idstage, candidat.idcandidats, suspension(), fauxFichier);
+    await stageService.evaluerDemandeModification(demande.id, { status: 'APPROUVEE' }, 'rh', RH);
+
+    const [vu] = await require('../candidat.service').getMesDemandesStage(candidat.idcandidats);
+    expect(vu.decisionModif.dateFinReportee).toBe(dansJours(75)); // fin dans 60 jours + 15 jours de suspension
+    expect(stageService.finStageReportee({ type: 'ANNULATION', dateDebutRetenue: dansJours(5) }, stage)).toBeNull();
+  });
+
   test('l\'agent RH peut retenir une autre date : appliquée tout de suite si elle est arrivée', async () => {
     const stage = await creerStage(direction, candidat.idcandidats);
     const demande = await stageService.createDemandeModification(candidat.idcandidats, stage.idstage, suspension(), fauxFichier);
