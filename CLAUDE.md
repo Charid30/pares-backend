@@ -185,6 +185,9 @@ pares-frontend/src/features/dashboard/
 - **Application installée (PWA)** (2026-12-27, `pwa-install-banner`) : aucun bandeau dans l'application (modes `standalone`,
   `window-controls-overlay`, `minimal-ui`) ; sur le site, bouton « Ouvrir » (ordinateur) par le lien `web+sonabhy:`
   (`protocol_handlers` du manifeste → route `/ouvrir-app`, `ouvrir-app-guard.ts`, pages internes seulement).
+- **Page restée ouverte pendant un déploiement** (2026-12-27, `core/utils/nouvelle-version.ts`) : les fichiers `chunk-….js` changent de nom à
+  chaque build ; un onglet resté sur l'ancienne version ne pouvait plus ouvrir d'écran, ni se connecter (« Failed to fetch dynamically imported
+  module »). Le routeur recharge l'application sur la page demandée, une fois par 30 s au plus. Test : `nouvelle-version.spec.ts`.
 - `/dashboard/candidat/mes-stages` (liens des e-mails et notifications) redirige vers `/dashboard/candidat/stages`.
 - Toasts : `this.showToast(...)` (`addToast` n'existe pas).
 - **Confirmation et notifications communes** (2026-10-23, demande de l'utilisateur : « pour toute action, demander
