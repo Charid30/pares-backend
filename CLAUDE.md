@@ -502,7 +502,9 @@ pares-frontend/src/features/dashboard/
 - **Mode manuel conservé en secours** : joindre un PDF à la main ou refuser le dossier le sort du circuit (`annulerCircuit`, statut ANNULE).
 - **PDF** (`utils/documentPdf.util.js`) : texte de la maquette écrit dans le code, accordé au genre ; fond tiré des fichiers Word (`templates/fonds/`).
   **Modifier une maquette = modifier ce fichier** et, si l'en-tête change, réexporter le fond. Noms en dur à tenir à jour : le DG. Un PDF sans signature porte « PROJET ».
-- Droits : admin ; agent VALIDER (STAGE ou RENOUVELLEMENT selon le dossier) ou ATTESTER / CREER (attestation), cloisonné par direction sauf rôle à lecture globale.
+- Droits (2026-12-27) : **admin et agents RH seulement** — VALIDER (STAGE ou RENOUVELLEMENT selon le dossier) ou ATTESTER / CREER (attestation)
+  portés par un rôle **à lecture globale** ; ces permissions sur un rôle ordinaire (approbateur, SP DG) ne donnent accès ni au menu, ni à la page
+  (`peutGererConventions`, `conventionsGuard`), ni aux actions du serveur (`chargerDroits`).
   Photo : `uploads/signatures-candidats/`, lisible seulement à travers le projet de convention.
 
 ## Règles métier : rapport de stage (validées le 2026-10-20)

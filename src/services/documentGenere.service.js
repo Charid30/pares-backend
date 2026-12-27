@@ -10,11 +10,10 @@
 // Une convention jointe à la main annule le circuit (annulerCircuit).
 const { Op } = require('sequelize');
 const {
-  DocumentGenere, DocumentStage, Stage, RenouvellementStage, RapportStage, Candidat, Direction, Service, Agent, Permission, Role, sequelize,
+  DocumentGenere, DocumentStage, Stage, RenouvellementStage, RapportStage, Candidat, Direction, Permission, Role, sequelize,
 } = require('../models');
 const fileStorage = require('../utils/fileStorage.util');
 const { genererConvention, genererAttestation } = require('../utils/documentPdf.util');
-const { getAgentDirectionIds } = require('../utils/agentDirections.util');
 const { calculerDateFin } = require('../utils/stageCalculs.util');
 const { attribuerNumeroConvention } = require('./numeroConvention.service');
 const stageService = require('./stage.service');
@@ -54,38 +53,25 @@ const moduleDu = (document, stage) => {
 };
 
 /**
- * Droits de l'utilisateur connecté sur le circuit : permissions de ses rôles, celles portées par un rôle
- * à lecture globale valant pour toutes les directions.
+ * Droits de l'utilisateur connecté sur le circuit : réservé à l'admin et aux agents RH, c'est-à-dire aux permissions
+ * portées par un rôle à lecture globale. VALIDER sur un rôle ordinaire (ex. approbateur) ne donne pas accès au circuit.
  */
 const chargerDroits = async (user) => {
-  const roleIds = Array.isArray(user.roleIds) && user.roleIds.length ? user.roleIds : (user.roleId ? [user.roleId] : []);
   const roles = Array.isArray(user.roles) ? user.roles : [];
-  const admin = roles.includes('ADMIN') || user.role === 'ADMIN';
-  const [permissions, rolesGlobaux, agent] = await Promise.all([
-    Permission.findAll({ where: { role_idrole: { [Op.in]: roleIds }, del: 0 }, attributes: ['module', 'action', 'role_idrole'] }),
-    Role.findAll({ where: { idrole: { [Op.in]: roleIds }, lectureGlobale: true, del: 0 }, attributes: ['idrole'] }),
-    user.agentId ? Agent.findByPk(user.agentId, {
-      include: [
-        { model: Service, as: 'service', include: [{ model: Direction, as: 'directions', through: { attributes: [] } }] },
-        { model: Direction, as: 'directionDirecte' },
-      ],
-    }) : null,
-  ]);
-  const globaux = new Set(rolesGlobaux.map((r) => r.idrole));
-  return {
-    admin,
-    locales: new Set(permissions.map((p) => `${p.module}:${p.action}`)),
-    globales: new Set(permissions.filter((p) => globaux.has(p.role_idrole)).map((p) => `${p.module}:${p.action}`)),
-    directionIds: agent ? getAgentDirectionIds(agent) : [],
-  };
+  if (roles.includes('ADMIN') || user.role === 'ADMIN') return { admin: true, globales: new Set() };
+
+  const roleIds = Array.isArray(user.roleIds) && user.roleIds.length ? user.roleIds : (user.roleId ? [user.roleId] : []);
+  const rolesRh = await Role.findAll({ where: { idrole: { [Op.in]: roleIds }, lectureGlobale: true, del: 0 }, attributes: ['idrole'] });
+  const permissions = await Permission.findAll({
+    where: { role_idrole: { [Op.in]: rolesRh.map((r) => r.idrole) }, del: 0 }, attributes: ['module', 'action'],
+  });
+  return { admin: false, globales: new Set(permissions.map((p) => `${p.module}:${p.action}`)) };
 };
 
-const peutGerer = (droits, cles, directionId) => droits.admin
-  || cles.some((c) => droits.globales.has(c))
-  || (cles.some((c) => droits.locales.has(c)) && droits.directionIds.includes(directionId));
+const peutGerer = (droits, cles) => droits.admin || cles.some((c) => droits.globales.has(c));
 
 const assertPeutGerer = (droits, document, stage) => {
-  if (!peutGerer(droits, moduleDu(document, stage), stage.direction_iddirection)) {
+  if (!peutGerer(droits, moduleDu(document, stage))) {
     throw erreur('Action non autorisée : ce dossier ne relève pas de vos droits', 403);
   }
 };
@@ -323,7 +309,7 @@ const apercu = async ({ id, user }) => {
 
 const estGestionnaire = async (user, document) => {
   const droits = await chargerDroits(user);
-  return peutGerer(droits, moduleDu(document, document.stage), document.stage.direction_iddirection);
+  return peutGerer(droits, moduleDu(document, document.stage));
 };
 
 const assertSignataireActif = async (user) => {
@@ -482,7 +468,7 @@ const listerPourAgent = async ({ user }) => {
   const documents = await DocumentGenere.findAll({
     where: { statut: { [Op.ne]: 'ANNULE' } }, include: INCLUDE_STAGE, order: [['lastmodifiedDate', 'DESC']], limit: 500,
   });
-  const visibles = documents.filter((d) => peutGerer(droits, moduleDu(d, d.stage), d.stage.direction_iddirection));
+  const visibles = documents.filter((d) => peutGerer(droits, moduleDu(d, d.stage)));
   const dejaDansCircuit = new Set(documents.filter((d) => d.statut !== 'ANNULE').map((d) => `${d.typeDocument}:${d.rapport_idrapport || d.stage_idstage}`));
 
   const includeDossier = [
@@ -523,17 +509,17 @@ const listerPourAgent = async ({ user }) => {
       ...defauts,
     };
   };
-  const permis = (stage, cles) => peutGerer(droits, cles, stage.direction_iddirection);
+  const permis = (cles) => peutGerer(droits, cles);
   const aPreparer = [];
   for (const s of demandes) {
-    if (!s.documents?.length && !dejaDansCircuit.has(`CONVENTION:${s.idstage}`) && permis(s, ['STAGE:VALIDER'])) aPreparer.push(await dossier(s, 'CONVENTION'));
+    if (!s.documents?.length && !dejaDansCircuit.has(`CONVENTION:${s.idstage}`) && permis(['STAGE:VALIDER'])) aPreparer.push(await dossier(s, 'CONVENTION'));
   }
   for (const r of renouvellements) {
     const s = r.stageNouveau;
-    if (!s.documents?.length && !dejaDansCircuit.has(`CONVENTION:${s.idstage}`) && permis(s, ['RENOUVELLEMENT:VALIDER'])) aPreparer.push(await dossier(s, 'CONVENTION'));
+    if (!s.documents?.length && !dejaDansCircuit.has(`CONVENTION:${s.idstage}`) && permis(['RENOUVELLEMENT:VALIDER'])) aPreparer.push(await dossier(s, 'CONVENTION'));
   }
   for (const r of rapports) {
-    if (!r.attestations?.length && !dejaDansCircuit.has(`ATTESTATION:${r.idrapport}`) && permis(r.stage, ['STAGE:ATTESTER', 'STAGE:CREER'])) {
+    if (!r.attestations?.length && !dejaDansCircuit.has(`ATTESTATION:${r.idrapport}`) && permis(['STAGE:ATTESTER', 'STAGE:CREER'])) {
       aPreparer.push(await dossier(r.stage, 'ATTESTATION', r.idrapport));
     }
   }

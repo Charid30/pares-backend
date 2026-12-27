@@ -38,7 +38,7 @@ const CHAMPS = {
   maitreStage: 'Paul SAWADOGO', genreMaitre: 'HOMME', fonctionMaitre: 'Chef de service', dateDebut: '2099-01-04',
 };
 
-let direction; let autreDirection; let candidat; let stage; let rh; let drh;
+let direction; let candidat; let stage; let rh; let drh;
 let numeroRole = 0;
 const admin = { id: 1, role: 'ADMIN', roles: ['ADMIN'], roleIds: [] };
 
@@ -74,7 +74,6 @@ beforeEach(async () => {
   let n = 0;
   fileStorage.saveFile.mockImplementation((b, nom, dossier) => `uploads/${dossier}/${++n}.bin`);
   direction = await Direction.create({ nom: 'Direction des Systèmes', accronyme: 'DSI' });
-  autreDirection = await Direction.create({ nom: 'Autre', accronyme: 'DAF' });
   candidat = await creerCandidat();
   stage = await creerStage();
   rh = await creerRh(true);
@@ -108,11 +107,13 @@ describe('préparation', () => {
     await expect(preparer()).rejects.toThrow(/déjà dans le circuit/);
   });
 
-  test('un agent d\'une autre direction ne prépare pas, un agent de la direction si', async () => {
-    const dehors = await creerRh(false, autreDirection.iddirection);
-    await expect(preparer(dehors)).rejects.toThrow(/droits/);
-    const dedans = await creerRh(false, direction.iddirection);
-    expect((await preparer(dedans)).statut).toBe('SIGNATURE_CANDIDAT');
+  test('réservée aux agents RH : VALIDER / ATTESTER sur un rôle ordinaire ne donne aucun accès, même dans sa direction', async () => {
+    const approbateur = await creerRh(false, direction.iddirection);
+    await expect(preparer(approbateur)).rejects.toThrow(/droits/);
+    const document = await preparer(rh);
+    expect(document.statut).toBe('SIGNATURE_CANDIDAT');
+    expect(await service.listerPourAgent({ user: approbateur })).toEqual({ aPreparer: [], documents: [] });
+    await expect(service.apercu({ id: document.id, user: approbateur })).rejects.toThrow('Document introuvable');
   });
 });
 
