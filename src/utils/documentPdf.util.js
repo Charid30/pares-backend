@@ -40,11 +40,12 @@ const accorder = (texte, genre) => {
 
 /** Paragraphe justifié ; **gras** dans le texte. */
 const paragraphe = (doc, texte, options = {}) => {
-  const morceaux = texte.split('**');
-  morceaux.forEach((morceau, i) => {
-    if (!morceau && i < morceaux.length - 1) return;
-    doc.font(i % 2 ? 'Times-Bold' : 'Times-Roman').fontSize(12)
-      .text(morceau, { align: morceaux.length > 1 ? 'left' : 'justify', lineGap: 1.5, continued: i < morceaux.length - 1, ...options });
+  // Un paragraphe qui finit en gras laisse un dernier morceau vide : l'écrire (text('') sans « continued ») ne fait pas
+  // descendre la ligne et le paragraphe suivant chevauchait la fin du gras. Le dernier morceau écrit clôt la ligne.
+  const morceaux = texte.split('**').map((t, i) => ({ t, gras: i % 2 === 1 })).filter((m) => m.t);
+  morceaux.forEach(({ t, gras }, i) => {
+    doc.font(gras ? 'Times-Bold' : 'Times-Roman').fontSize(12)
+      .text(t, { align: morceaux.length > 1 ? 'left' : 'justify', lineGap: 1.5, continued: i < morceaux.length - 1, ...options });
   });
   doc.moveDown(0.55);
 };
@@ -137,7 +138,7 @@ const conventionCorps = async (d) => {
 
   titreArticle(doc, 5, 'CONFIDENTIALITÉ');
   [
-    'Le/la stagiaire est tenu(e) à une obligation de confidentialité concernant toutes les informations, documents et données de nature technique, commerciale, financière, stratégique ou administrative auxquels il pourrait avoir accès dans le cadre de son stage à la SONABHY.',
+    'Le/la stagiaire est tenu(e) à une obligation de confidentialité concernant toutes les informations, documents et données de nature technique, commerciale, financière, stratégique ou administrative auxquels il/elle pourrait avoir accès dans le cadre de son stage à la SONABHY.',
     "Il/Elle s'engage à ne divulguer ni utiliser ces informations à des fins personnelles ou au profit de tiers sans autorisation préalable de la SONABHY.",
     "Cette obligation demeure applicable après la fin du stage. Tout manquement pourra entraîner la cessation immédiate du stage, sans préjudice des actions que la SONABHY pourrait engager.",
   ].forEach((t) => paragraphe(doc, a(t)));
@@ -171,8 +172,8 @@ const conventionCorps = async (d) => {
 
   titreArticle(doc, 11, 'RESILIATION ANTICIPEE');
   doc.font('Times-Roman').fontSize(12).text('Le stage peut être interrompu avant son terme :', { lineGap: 1.5 });
-  ['à la demande motivée du stagiaire,', 'pour des raisons pédagogiques dûment justifiées,', 'en cas de manquement grave du stagiaire à ses obligations,', 'pour tout motif légitime apprécié par la SONABHY.']
-    .forEach((t) => doc.text(`- ${t}`, { lineGap: 1.5 }));
+  ['à la demande motivée du/de la stagiaire,', 'pour des raisons pédagogiques dûment justifiées,', 'en cas de manquement grave du/de la stagiaire à ses obligations,', 'pour tout motif légitime apprécié par la SONABHY.']
+    .forEach((t) => doc.text(`- ${a(t)}`, { lineGap: 1.5 }));
   doc.moveDown(0.55);
   paragraphe(doc, 'Toute résiliation anticipée doit être notifiée par écrit.');
   paragraphe(doc, a("À la fin du stage ou en cas de cessation anticipée, le/la stagiaire est tenu(e) de restituer immédiatement tout document, badge, clé, équipement ou matériel mis à sa disposition par la SONABHY."));
