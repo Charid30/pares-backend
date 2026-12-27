@@ -38,6 +38,12 @@ const getAllRoles = async () => {
   });
 };
 
+/** Direction(s) d'un service : ce sont celles de l'agent qui y est rattaché. */
+const INCLUDE_DIRECTIONS_SERVICE = [{
+  model: Direction, as: 'directions', attributes: ['iddirection', 'nom', 'accronyme'],
+  where: { del: 0 }, required: false, through: { attributes: [] },
+}];
+
 /**
  * Récupérer tous les services
  */
@@ -45,6 +51,8 @@ const getAllServices = async () => {
   return await Service.findAll({
     where: { del: 0 },
     attributes: ['idservice', 'accronyme', 'description'],
+    include: INCLUDE_DIRECTIONS_SERVICE, // la direction du service s'applique à l'agent rattaché
+    order: [['accronyme', 'ASC']],
   });
 };
 
@@ -95,6 +103,7 @@ const getAllAgents = async (filters = {}) => {
         model: Service,
         as: 'service',
         attributes: ['idservice', 'accronyme', 'description'],
+        include: INCLUDE_DIRECTIONS_SERVICE,
       },
       {
         model: Direction,
@@ -154,6 +163,7 @@ const getAgentById = async (id) => {
         model: Service,
         as: 'service',
         attributes: ['idservice', 'accronyme', 'description'],
+        include: INCLUDE_DIRECTIONS_SERVICE,
       },
       {
         model: Direction,

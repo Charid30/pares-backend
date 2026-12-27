@@ -182,6 +182,9 @@ pares-frontend/src/features/dashboard/
   (CREER, MODIFIER, SUPPRIMER). Une seule version à maintenir. **Un compte administrateur n'est géré que par un administrateur** et lui
   seul attribue le rôle ADMIN (`protegerAdministrateurs`, user.routes.js, 403 sinon).
   Tests : `user.controller.protectionAdmin.test.js`, `utilisateurs-list.spec.ts`.
+- **Rattachement d'un agent** (2026-12-27, fenêtre « Agent », création et modification) : un **service**, dont la direction s'applique
+  automatiquement (affichée à l'écran, jamais recopiée dans `agents_directions` : si le service change de direction, l'agent suit), **ou** une ou
+  plusieurs directions. Passer d'un rattachement à l'autre remplace le précédent. Listes dans la fenêtre avec recherche, pas de menu en surimpression.
 - **Application installée (PWA)** (2026-12-27, `pwa-install-banner`) : aucun bandeau dans l'application (modes `standalone`,
   `window-controls-overlay`, `minimal-ui`) ; sur le site, bouton « Ouvrir » (ordinateur) par le lien `web+sonabhy:`
   (`protocol_handlers` du manifeste → route `/ouvrir-app`, `ouvrir-app-guard.ts`, pages internes seulement).
