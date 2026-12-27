@@ -319,6 +319,18 @@ describe('getStagesSuivi (jours restants et durée cumulée)', () => {
     expect(apres.moisConsommes).toBe(avant.moisConsommes);
   });
 
+  test('suspension approuvée avec l\'ancienne version (sans date de reprise) : le suivi reste lisible', async () => {
+    const stage = await creerStage(direction, candidat.idcandidats, { statusStage: 'SUSPENDU' });
+    const creer = (dateDebutRetenue) => DemandeModificationStage.create({
+      stage_idstage: stage.idstage, candidat_id: candidat.idcandidats, type: 'SUSPENSION', motif: 'Ancienne',
+      status: 'APPROUVEE', dateDebutRetenue, appliqueeLe: new Date(),
+    });
+    const d = await creer(dansJours(-10));
+    expect(await suivi()).toMatchObject({ suspendu: true, joursRestants: 70, dateFinPrevue: null });
+    await d.update({ dateDebutRetenue: null });
+    expect(await suivi()).toMatchObject({ suspendu: true, joursRestants: null, dateFinPrevue: null });
+  });
+
   test('suspension programmée : décompte inchangé, report annoncé', async () => {
     const stage = await creerStage(direction, candidat.idcandidats);
     const avant = await suivi();

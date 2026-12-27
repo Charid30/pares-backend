@@ -2523,7 +2523,7 @@ const getSuspensionsParStage = async (stageIds) => {
     const info = infos.get(d.stage_idstage);
     if (!d.appliqueeLe) info.prevue = d;
     else if (!d.repriseLe) info.active = d;
-    else if (d.dateFinAvantSuspension) {
+    else if (d.dateFinAvantSuspension && d.dateDebutRetenue && d.dateRepriseRetenue) {
       info.joursSuspendus += ecartJours(dateIso(d.dateDebutRetenue), dateIso(d.dateRepriseRetenue));
     }
   }
@@ -2640,10 +2640,10 @@ const getStagesSuivi = async (filters = {}) => {
     if (suspension) {
       const finAvant = dateIso(suspension.dateFinAvantSuspension) || dateIso(stageJson.dateFinEffective);
       const debut = dateIso(suspension.dateDebutRetenue);
-      if (finAvant) {
-        dateFinPrevue = ajouterJours(finAvant, ecartJours(debut, dateIso(suspension.dateRepriseRetenue)));
-        if (suspendu) joursRestants = Math.max(0, ecartJours(debut, finAvant));
-      }
+      const reprise = dateIso(suspension.dateRepriseRetenue);
+      // Approuvée avant le circuit du 2026-12-27 : pas de date de reprise, donc pas de nouvelle fin connue
+      dateFinPrevue = finAvant && debut && reprise ? ajouterJours(finAvant, ecartJours(debut, reprise)) : null;
+      if (suspendu) joursRestants = finAvant && debut ? Math.max(0, ecartJours(debut, finAvant)) : null;
     } else if (suspendu) {
       // Ancien stage suspendu sans dates : décompte et fin inconnus
       joursRestants = null;
