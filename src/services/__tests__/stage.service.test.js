@@ -200,4 +200,20 @@ describe('circuit de la demande de stage (approbation, refus avant convention)',
       stageService.updateStatusStage(valide.idstage, { statusStage: 'REJETE', motifRefus: 'Trop tard' }, null, null, { isSystemRole: true })
     ).rejects.toThrow('ne peut plus être refusée');
   });
+
+  test('un agent de la direction rejette une demande « En traitement » avec les pièces non conformes', async () => {
+    const direction = await Direction.create({ nom: 'Direction A', accronyme: 'DA' });
+    const agent = await creerAgent(direction.iddirection);
+    const candidat = await creerCandidat();
+    const stage = await creerStageEnAttente(candidat.idcandidats, direction.iddirection);
+    await stage.update({ statusStage: 'EN_COURS_DE_TRAITEMENT' });
+
+    const refuse = await stageService.updateStatusStage(
+      stage.idstage,
+      { statusStage: 'REJETE', motifRefus: 'CNIB non légalisée', documentsRejetes: 'cnib' },
+      null, agent.idagents, { isSystemRole: false, agentId: agent.idagents },
+    );
+    expect(refuse.statusStage).toBe('REJETE');
+    expect(JSON.parse(refuse.documentsRejetes)).toEqual(['cnib']);
+  });
 });

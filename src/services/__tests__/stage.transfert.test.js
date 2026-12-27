@@ -46,6 +46,19 @@ describe('transfererStage', () => {
     expect(result.service_idservice).toBeNull();
   });
 
+  test('transfère une demande « En traitement » sans approbation préalable, en gardant son statut', async () => {
+    const direction1 = await Direction.create({ nom: 'D1', accronyme: 'D1' });
+    const direction2 = await Direction.create({ nom: 'D2', accronyme: 'D2' });
+    const stage = await creerStage(direction1);
+    await stage.update({ statusStage: 'EN_COURS_DE_TRAITEMENT' });
+    const agent = await creerAgent(direction1.iddirection);
+
+    const result = await stageService.transfererStage(stage.idstage, direction2.iddirection, { agentId: agent.idagents, isSystemRole: false });
+
+    expect(result.direction_iddirection).toBe(direction2.iddirection);
+    expect(result.statusStage).toBe('EN_COURS_DE_TRAITEMENT');
+  });
+
   test('refuse le transfert si la nouvelle direction est la même que l\'actuelle', async () => {
     const direction1 = await Direction.create({ nom: 'D1', accronyme: 'D1' });
     const stage = await creerStage(direction1);
