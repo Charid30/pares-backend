@@ -1,6 +1,7 @@
 // src/controllers/offre.controller.js
 const offreService = require('../services/offre.service');
 const { dispositionFichier } = require('../utils/contentDisposition.util');
+const { versCsv } = require('../utils/csv.util');
 const { success, error } = require('../utils/response.util');
 const auditService = require('../services/audit.service');
 const fileStorage = require('../utils/fileStorage.util');
@@ -156,7 +157,7 @@ const evaluateOffre = async (req, res) => {
     await auditService.log({
       agentId:  req.user?.agentId,
       agentNom: req.user?.username,
-      action:   statusOffre === 'VALIDEE' ? 'OFFRE_VALIDEE' : 'OFFRE_REJETEE',
+      action:   statusOffre === 'VALIDEE' ? 'OFFRE_VALIDEE' : statusOffre === 'REJETEE' ? 'OFFRE_REJETEE' : 'OFFRE_EN_TRAITEMENT',
       module:   'OFFRE',
       entityId: parseInt(req.params.id),
       details:  {
@@ -300,68 +301,47 @@ const getCandidaturesByOffre = async (req, res) => {
 // GET /api/offres/export
 // Admin / Agents — exporter toutes les offres en CSV
 // ─────────────────────────────────────────────────────────────
+/** Demandes exportées : celles que l'utilisateur voit dans la liste (admin : toutes ; agent : ses directions). */
+const offresAExporter = async (req) => {
+  const directionIds = getUserRoles(req.user).includes('ADMIN') ? null : await resolveAgentDirection(req.user.agentId);
+  return offreService.getAllOffres({}, directionIds);
+};
+
+const auteurDe = (d) => {
+  const p = d.candidatCreateur || d.agentCreateur;
+  return p ? `${p.prenom || ''} ${p.nom || ''}`.trim() : '';
+};
+
+const dateFr = (d) => (d ? new Date(d).toLocaleDateString('fr-FR') : '');
+
 const exportOffres = async (req, res) => {
   try {
-    const { Offre, Candidat, Agent } = require('../models');
-    const offres = await Offre.findAll({
-      where: { del: 0 },
-      include: [
-        { model: Candidat, as: 'candidatCreateur', attributes: ['nom', 'prenom', 'email'], required: false },
-        { model: Agent,    as: 'agentCreateur',    attributes: ['nom', 'prenom'],          required: false },
-      ],
-      attributes: ['idoffres', 'typeOffre', 'titre', 'creePar', 'statusOffre', 'nombreCandidaturesMax', 'nombreCandidaturesActuelles', 'createdAt'],
-      order: [['createdAt', 'DESC']],
-    });
-
-    const fmt = (d) => d ? new Date(d).toLocaleDateString('fr-FR') : '';
-    const statusLabels = { ACTIVE: 'Active', FERMEE: 'Fermée', EXPIREE: 'Expirée', ARCHIVEE: 'Archivée' };
-
-    const headers = ['N°', 'Type', 'Titre', 'Créé par', 'Auteur', 'Statut', 'Candidatures (max)', 'Candidatures reçues', 'Date création'];
-    const rows = offres.map((o, i) => {
-      const auteur = o.creePar === 'CANDIDAT'
-        ? `${o.candidatCreateur?.prenom || ''} ${o.candidatCreateur?.nom || ''}`.trim()
-        : `${o.agentCreateur?.prenom || ''} ${o.agentCreateur?.nom || ''}`.trim();
-      return [
-        i + 1,
-        o.typeOffre  || '',
-        o.titre      || '',
-        o.creePar    || '',
-        auteur,
-        statusLabels[o.statusOffre] || o.statusOffre || '',
-        o.nombreCandidaturesMax       ?? '',
-        o.nombreCandidaturesActuelles ?? 0,
-        fmt(o.createdAt),
-      ];
-    });
-
-    const esc = (v) => `"${String(v).replace(/"/g, '""')}"`;
-    const csv = '﻿' + [headers.map(esc).join(';'), ...rows.map(r => r.map(esc).join(';'))].join('\r\n');
+    const { libelleStatut } = require('../services/pdf.service');
+    const offres = await offresAExporter(req);
+    const csv = versCsv(
+      ['N°', 'Demandeur', 'E-mail', 'Téléphone', 'IFU', 'Type', 'Objet', 'Direction', 'Statut', 'Motif du refus', 'Rendez-vous', 'Date de dépôt'],
+      offres.map((d, i) => [
+        i + 1, auteurDe(d), d.candidatCreateur?.email, d.candidatCreateur?.telephone, d.candidatCreateur?.ifu,
+        libelleStatut(d.typeOffre), d.titre, d.direction?.accronyme || d.direction?.nom, libelleStatut(d.statusOffre),
+        d.motifRefus, dateFr(d.dateEntretien), dateFr(d.createdDate),
+      ]),
+    );
     const today = new Date().toISOString().slice(0, 10);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="offres_${today}.csv"`);
     return res.send(csv);
   } catch (err) {
     console.error('[Offre] exportOffres:', err.message);
-    return require('../utils/response.util').error(res, err.message || 'Erreur export CSV', 500);
+    return error(res, err.message || 'Erreur export CSV', 500);
   }
 };
 
 const exportOffresPDF = async (req, res) => {
   try {
-    const { Offre, Candidat, Agent, Direction } = require('../models');
-    const { genererRapportPDF, calcParMois, calcParStatut, calcParDirection } = require('../services/pdf.service');
+    const { genererRapportPDF, calcParMois, calcParStatut, calcParDirection, libelleStatut } = require('../services/pdf.service');
 
-    const offres = await Offre.findAll({
-      where: { del: 0 },
-      include: [
-        { model: Candidat,  as: 'candidatCreateur', attributes: ['nom', 'prenom', 'email'], required: false },
-        { model: Agent,     as: 'agentCreateur',    attributes: ['nom', 'prenom'],          required: false },
-        { model: Direction, as: 'direction',         attributes: ['nom', 'accronyme'],       required: false },
-      ],
-      order: [['createdAt', 'DESC']],
-    });
+    const offres = await offresAExporter(req);
 
-    const fmt = (d) => d ? new Date(d).toLocaleDateString('fr-FR') : '';
     const total      = offres.length;
     const enAttente  = offres.filter(o => o.statusOffre === 'EN_ATTENTE').length;
     const validees   = offres.filter(o => o.statusOffre === 'VALIDEE').length;
@@ -378,22 +358,20 @@ const exportOffresPDF = async (req, res) => {
       ],
       parStatut:    calcParStatut(offres, 'statusOffre'),
       parDirection: calcParDirection(offres),
-      parMois:      calcParMois(offres, 'createdAt'),
+      parMois:      calcParMois(offres, 'createdDate'),
       colonnes: [
         { label: 'N°',         key: 'num',        width: 28 },
         { label: 'Type',       key: 'typeOffre',  width: 70 },
         { label: 'Titre',      key: 'titre',      width: 120 },
         { label: 'Auteur',     key: 'auteur',     width: 90 },
-        { label: 'Créé par',   key: 'creePar',    width: 55 },
+        { label: 'Direction', key: 'direction', width: 55 },
         { label: 'Statut',     key: 'statusOffre',width: 70 },
         { label: 'Date',       key: 'date',       width: 50 },
       ],
-      lignes: offres.map((o, i) => {
-        const auteur = o.creePar === 'CANDIDAT'
-          ? `${o.candidatCreateur?.prenom || ''} ${o.candidatCreateur?.nom || ''}`.trim()
-          : `${o.agentCreateur?.prenom || ''} ${o.agentCreateur?.nom || ''}`.trim();
-        return { num: i + 1, typeOffre: o.typeOffre || '', titre: o.titre || '', auteur, creePar: o.creePar || '', statusOffre: o.statusOffre, date: fmt(o.createdAt) };
-      }),
+      lignes: offres.map((d, i) => ({
+        num: i + 1, typeOffre: libelleStatut(d.typeOffre), titre: d.titre || '', auteur: auteurDe(d),
+        direction: d.direction?.accronyme || '—', statusOffre: d.statusOffre, date: dateFr(d.createdDate),
+      })),
     });
 
     const today = new Date().toISOString().slice(0, 10);

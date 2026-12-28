@@ -10,6 +10,7 @@ const {
 } = require('../models');
 const { Op } = require('sequelize');
 const notifService = require('./notification.service');
+const { resolveAgentDirectionIds } = require('../utils/agentDirections.util');
 const settingsService = require('./settings.service');
 
 // =====================================================
@@ -117,6 +118,8 @@ const createOffreByAdmin = async (userId, data) => {
     nombreCandidaturesMax: data.nombreCandidaturesMax,
     nombreCandidaturesActuelles: 0,
     statusOffre: data.statusOffre || 'BROUILLON',
+    // Sans direction, l'agent ne reverrait pas dans sa liste ce qu'il vient de créer
+    direction_iddirection: (await resolveAgentDirectionIds(agent.idagents))[0] ?? null,
   });
 };
 
@@ -135,11 +138,13 @@ const getAllOffres = async (filters = {}, directionIds = null) => {
   
   return await Offre.findAll({
     where,
+    // Les fichiers se lisent par /:id/fichier/:type : les anciens BLOB n'ont rien à faire dans la liste
+    attributes: { exclude: ['cnib', 'demandeOffre'] },
     include: [
       {
         model: Candidat,
         as: 'candidatCreateur',
-        attributes: ['idcandidats', 'nom', 'prenom', 'email', 'ifu'],
+        attributes: ['idcandidats', 'nom', 'prenom', 'email', 'telephone', 'ifu'],
         required: false,
       },
       {
@@ -277,7 +282,15 @@ const evaluateOffre = async (id, data) => {
 
   if (!offre) throw new Error('Offre non trouvée');
 
-  await offre.update(data);
+  // Ce qui ne correspond plus à la décision est effacé (motif d'un refus corrigé, rendez-vous d'une validation annulée)
+  const validee = data.statusOffre === 'VALIDEE';
+  await offre.update({
+    ...data,
+    motifRefus: data.statusOffre === 'REJETEE' ? data.motifRefus : null,
+    dateEntretien: validee ? (data.dateEntretien || null) : null,
+    heureEntretien: validee ? (data.heureEntretien || null) : null,
+    lastModifiedDate: new Date(),
+  });
 
   // Notification au candidat — en arrière-plan
   (async () => {

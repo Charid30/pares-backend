@@ -414,6 +414,15 @@ pares-frontend/src/features/dashboard/
 - Demandes déposées sans direction avant le 2026-11-05 : offres et aides → **CAB**, audiences → **DG**
   (même migration, statut inchangé, `transferePar = 'Migration demandes sans direction'` pour le retour arrière).
 
+- **Écran commun** (2026-12-28) : `shared/components/demandes-gestion` (liste, fiche latérale, formulaire), utilisé par l'admin et par les agents
+  pour les trois modules ; les composants `offres-list`, `agent-offre`, etc. n'en sont que l'enveloppe. Particularités de chaque module dans
+  `demandes.modele.ts` (`CONFIGS`). Onglets : à traiter, plus de 30 jours (audiences : date dépassée, à venir, archives), décidées, toutes.
+- **Décider** (`/:id/evaluer`, audiences `/:id/statut`) exige VALIDER ou REJETER ; CONSULTER seul ne suffit plus (2026-12-28).
+- **Rendez-vous** (offres et aides) : date et heure facultatives à la validation ; perdues avant le 2026-12-28 (absentes du validateur). Une décision
+  corrigée efface le motif ou le rendez-vous qui ne correspond plus.
+- **Exports** CSV / PDF : seulement les directions de l'agent, tout pour l'admin ; CSV par `utils/csv.util.js` (formules neutralisées).
+  Tests : `demandes.traitement.test.js`, `demandes-gestion.spec.ts`.
+
 ## Règles métier : suspension / annulation d'un stage (validées le 2026-12-27)
 
 - **Demande du candidat** (« Suspendre » / « Annuler le stage » dans « Mes stages », lettre manuscrite PDF) : suspension d'un stage

@@ -165,7 +165,7 @@ router.put(
 router.put(
   '/:id/evaluer',
   authenticate,
-  authorizeModule('OFFRE'),
+  authorizeAnyAction('OFFRE', ['VALIDER', 'REJETER']),
   validate(evaluateOffreSchema),
   offreController.evaluateOffre
 );

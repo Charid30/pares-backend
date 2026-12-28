@@ -85,7 +85,7 @@ router.put(
 router.put(
   '/:id/transferer',
   authenticate,
-  authorizeAnyAction('DEMANDE_AUDIENCE', ['TRANSFERER', 'VALIDER']),
+  authorizeAnyAction('DEMANDE_AUDIENCE', ['TRANSFERER', 'MODIFIER', 'VALIDER']),
   demandeAudienceController.transfererDemande
 );
 
@@ -93,7 +93,7 @@ router.put(
 router.put(
   '/:id/statut',
   authenticate,
-  authorizeModule('DEMANDE_AUDIENCE'),
+  authorizeAnyAction('DEMANDE_AUDIENCE', ['VALIDER', 'REJETER']),
   demandeAudienceController.updateStatut
 );
 

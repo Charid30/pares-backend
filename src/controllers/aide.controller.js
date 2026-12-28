@@ -1,6 +1,7 @@
 // src/controllers/aide.controller.js
 const aideService = require('../services/aide.service');
 const { dispositionFichier } = require('../utils/contentDisposition.util');
+const { versCsv } = require('../utils/csv.util');
 const { success, error } = require('../utils/response.util');
 const auditService = require('../services/audit.service');
 const fileStorage = require('../utils/fileStorage.util');
@@ -211,7 +212,7 @@ const evaluateAide = async (req, res) => {
     await auditService.log({
       agentId:  req.user?.agentId,
       agentNom: req.user?.username,
-      action:   statusAide === 'VALIDEE' ? 'AIDE_VALIDEE' : 'AIDE_REJETEE',
+      action:   statusAide === 'VALIDEE' ? 'AIDE_VALIDEE' : statusAide === 'REJETEE' ? 'AIDE_REJETEE' : 'AIDE_EN_TRAITEMENT',
       module:   'AIDE',
       entityId: parseInt(req.params.id),
       details:  {
@@ -355,66 +356,47 @@ const getCandidaturesByAide = async (req, res) => {
 // GET /api/aides/export
 // Admin / Agents — exporter toutes les aides en CSV
 // ─────────────────────────────────────────────────────────────
+/** Demandes exportées : celles que l'utilisateur voit dans la liste (admin : toutes ; agent : ses directions). */
+const aidesAExporter = async (req) => {
+  const directionIds = getUserRoles(req.user).includes('ADMIN') ? null : await resolveAgentDirection(req.user.agentId);
+  return aideService.getAllAides({}, directionIds);
+};
+
+const auteurDe = (d) => {
+  const p = d.candidatCreateur || d.agentCreateur;
+  return p ? `${p.prenom || ''} ${p.nom || ''}`.trim() : '';
+};
+
+const dateFr = (d) => (d ? new Date(d).toLocaleDateString('fr-FR') : '');
+
 const exportAides = async (req, res) => {
   try {
-    const { Aide, Candidat, Agent } = require('../models');
-    const aides = await Aide.findAll({
-      where: { del: 0 },
-      include: [
-        { model: Candidat, as: 'candidatCreateur', attributes: ['nom', 'prenom', 'email'], required: false },
-        { model: Agent,    as: 'agentCreateur',    attributes: ['nom', 'prenom'],          required: false },
-      ],
-      attributes: ['idaides', 'typeAide', 'titre', 'creePar', 'statusAide', 'createdAt'],
-      order: [['createdAt', 'DESC']],
-    });
-
-    const fmt = (d) => d ? new Date(d).toLocaleDateString('fr-FR') : '';
-    const statusLabels = { ACTIVE: 'Active', FERMEE: 'Fermée', EXPIREE: 'Expirée', ARCHIVEE: 'Archivée' };
-
-    const headers = ['N°', 'Type', 'Titre', 'Créé par', 'Auteur', 'Statut', 'Date création'];
-    const rows = aides.map((a, i) => {
-      const auteur = a.creePar === 'CANDIDAT'
-        ? `${a.candidatCreateur?.prenom || ''} ${a.candidatCreateur?.nom || ''}`.trim()
-        : `${a.agentCreateur?.prenom || ''} ${a.agentCreateur?.nom || ''}`.trim();
-      return [
-        i + 1,
-        a.typeAide  || '',
-        a.titre     || '',
-        a.creePar   || '',
-        auteur,
-        statusLabels[a.statusAide] || a.statusAide || '',
-        fmt(a.createdAt),
-      ];
-    });
-
-    const esc = (v) => `"${String(v).replace(/"/g, '""')}"`;
-    const csv = '﻿' + [headers.map(esc).join(';'), ...rows.map(r => r.map(esc).join(';'))].join('\r\n');
+    const { libelleStatut } = require('../services/pdf.service');
+    const aides = await aidesAExporter(req);
+    const csv = versCsv(
+      ['N°', 'Demandeur', 'E-mail', 'Téléphone', 'IFU', 'Type', 'Objet', 'Direction', 'Statut', 'Motif du refus', 'Rendez-vous', 'Date de dépôt'],
+      aides.map((d, i) => [
+        i + 1, auteurDe(d), d.candidatCreateur?.email, d.candidatCreateur?.telephone, d.candidatCreateur?.ifu,
+        libelleStatut(d.typeAide), d.titre, d.direction?.accronyme || d.direction?.nom, libelleStatut(d.statusAide),
+        d.motifRefus, dateFr(d.dateTraitement), dateFr(d.createdDate),
+      ]),
+    );
     const today = new Date().toISOString().slice(0, 10);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="aides_${today}.csv"`);
     return res.send(csv);
   } catch (err) {
     console.error('[Aide] exportAides:', err.message);
-    return require('../utils/response.util').error(res, err.message || 'Erreur export CSV', 500);
+    return error(res, err.message || 'Erreur export CSV', 500);
   }
 };
 
 const exportAidesPDF = async (req, res) => {
   try {
-    const { Aide, Candidat, Agent, Direction } = require('../models');
-    const { genererRapportPDF, calcParMois, calcParStatut, calcParDirection } = require('../services/pdf.service');
+    const { genererRapportPDF, calcParMois, calcParStatut, calcParDirection, libelleStatut } = require('../services/pdf.service');
 
-    const aides = await Aide.findAll({
-      where: { del: 0 },
-      include: [
-        { model: Candidat,  as: 'candidatCreateur', attributes: ['nom', 'prenom', 'email'], required: false },
-        { model: Agent,     as: 'agentCreateur',    attributes: ['nom', 'prenom'],          required: false },
-        { model: Direction, as: 'direction',         attributes: ['nom', 'accronyme'],       required: false },
-      ],
-      order: [['createdAt', 'DESC']],
-    });
+    const aides = await aidesAExporter(req);
 
-    const fmt = (d) => d ? new Date(d).toLocaleDateString('fr-FR') : '';
     const total     = aides.length;
     const enAttente = aides.filter(a => a.statusAide === 'EN_ATTENTE').length;
     const validees  = aides.filter(a => a.statusAide === 'VALIDEE').length;
@@ -431,22 +413,20 @@ const exportAidesPDF = async (req, res) => {
       ],
       parStatut:    calcParStatut(aides, 'statusAide'),
       parDirection: calcParDirection(aides),
-      parMois:      calcParMois(aides, 'createdAt'),
+      parMois:      calcParMois(aides, 'createdDate'),
       colonnes: [
         { label: 'N°',       key: 'num',       width: 28 },
         { label: 'Type',     key: 'typeAide',  width: 80 },
         { label: 'Titre',    key: 'titre',     width: 130 },
         { label: 'Auteur',   key: 'auteur',    width: 90 },
-        { label: 'Créé par', key: 'creePar',   width: 55 },
+        { label: 'Direction', key: 'direction', width: 55 },
         { label: 'Statut',   key: 'statusAide',width: 70 },
         { label: 'Date',     key: 'date',      width: 50 },
       ],
-      lignes: aides.map((a, i) => {
-        const auteur = a.creePar === 'CANDIDAT'
-          ? `${a.candidatCreateur?.prenom || ''} ${a.candidatCreateur?.nom || ''}`.trim()
-          : `${a.agentCreateur?.prenom || ''} ${a.agentCreateur?.nom || ''}`.trim();
-        return { num: i + 1, typeAide: a.typeAide || '', titre: a.titre || '', auteur, creePar: a.creePar || '', statusAide: a.statusAide, date: fmt(a.createdAt) };
-      }),
+      lignes: aides.map((d, i) => ({
+        num: i + 1, typeAide: libelleStatut(d.typeAide), titre: d.titre || '', auteur: auteurDe(d),
+        direction: d.direction?.accronyme || '—', statusAide: d.statusAide, date: dateFr(d.createdDate),
+      })),
     });
 
     const today = new Date().toISOString().slice(0, 10);

@@ -165,7 +165,7 @@ router.put(
 router.put(
   '/:id/evaluer',
   authenticate,
-  authorizeModule('AIDE'),
+  authorizeAnyAction('AIDE', ['VALIDER', 'REJETER']),
   validate(evaluateAideSchema),
   aideController.evaluateAide
 );

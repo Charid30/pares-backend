@@ -111,6 +111,13 @@ const evaluateOffreSchema = Joi.object({
     }),
     otherwise: Joi.string().allow('', null),
   }),
+
+  // Rendez-vous proposé au candidat avec la validation (facultatif)
+  dateEntretien: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).empty('').allow(null)
+    .messages({ 'string.pattern.base': 'La date du rendez-vous est invalide' }),
+
+  heureEntretien: Joi.string().pattern(/^\d{2}:\d{2}(:\d{2})?$/).empty('').allow(null)
+    .messages({ 'string.pattern.base': 'L\'heure du rendez-vous est invalide' }),
 });
 
 /**

@@ -10,6 +10,7 @@ const {
 } = require('../models');
 const { Op } = require('sequelize');
 const notifService = require('./notification.service');
+const { resolveAgentDirectionIds } = require('../utils/agentDirections.util');
 
 // =====================================================
 // AIDES
@@ -116,6 +117,8 @@ const createAideByAdmin = async (userId, data) => {
     nombreBeneficiairesMax: data.nombreBeneficiairesMax,
     nombreBeneficiairesActuels: 0,
     statusAide: data.statusAide || 'BROUILLON',
+    // Sans direction, l'agent ne reverrait pas dans sa liste ce qu'il vient de créer
+    direction_iddirection: (await resolveAgentDirectionIds(agent.idagents))[0] ?? null,
   });
 };
 
@@ -134,11 +137,13 @@ const getAllAides = async (filters = {}, directionIds = null) => {
 
   return await Aide.findAll({
     where,
+    // Les fichiers se lisent par /:id/fichier/:type : les anciens BLOB n'ont rien à faire dans la liste
+    attributes: { exclude: ['cnib', 'demandeAide'] },
     include: [
       {
         model: Candidat,
         as: 'candidatCreateur',
-        attributes: ['idcandidats', 'nom', 'prenom', 'email', 'ifu'],
+        attributes: ['idcandidats', 'nom', 'prenom', 'email', 'telephone', 'ifu'],
         required: false,
       },
       {
@@ -336,7 +341,15 @@ const evaluateAide = async (id, data) => {
 
   if (!aide) throw new Error('Aide non trouvée');
 
-  await aide.update(data);
+  // Ce qui ne correspond plus à la décision est effacé (motif d'un refus corrigé, rendez-vous d'une validation annulée)
+  const validee = data.statusAide === 'VALIDEE';
+  await aide.update({
+    ...data,
+    motifRefus: data.statusAide === 'REJETEE' ? data.motifRefus : null,
+    dateTraitement: validee ? (data.dateTraitement || null) : null,
+    heureTraitement: validee ? (data.heureTraitement || null) : null,
+    lastModifiedDate: new Date(),
+  });
 
   // Notification au candidat — en arrière-plan
   (async () => {

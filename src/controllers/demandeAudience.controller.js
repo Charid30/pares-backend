@@ -1,6 +1,7 @@
 // src/controllers/demandeAudience.controller.js
 const demandeAudienceService = require('../services/demandeAudience.service');
 const { dispositionFichier } = require('../utils/contentDisposition.util');
+const { versCsv } = require('../utils/csv.util');
 const auditService = require('../services/audit.service');
 const { Agent, AgentDirection, Role, Permission, DemandeAudience } = require('../models');
 const { resolveAgentDirectionIds } = require('../utils/agentDirections.util');
@@ -174,12 +175,14 @@ const updateStatut = async (req, res) => {
       });
       if (d?.candidat?.user) {
         const accepte = status === 'ACCEPTE';
+        const remise = status === 'EN_ATTENTE';
         await Notification.create({
           user_id:   d.candidat.user.idusers,
-          type:      accepte ? 'AUDIENCE_ACCEPTEE' : 'AUDIENCE_REJETEE',
-          title:     accepte ? 'Audience acceptée' : 'Audience rejetée',
+          type:      accepte ? 'AUDIENCE_ACCEPTEE' : remise ? 'AUDIENCE_EN_ATTENTE' : 'AUDIENCE_REJETEE',
+          title:     accepte ? 'Audience acceptée' : remise ? 'Audience remise en attente' : 'Audience rejetée',
           message:   accepte
             ? 'Votre demande d\'audience a été acceptée.'
+            : remise ? 'Votre demande d\'audience est de nouveau à l\'étude.'
             : `Votre demande d\'audience a été rejetée.${commentaireAdmin ? ' Motif : ' + commentaireAdmin : ''}`,
           link:      '/dashboard/candidat/audiences',
           read:      0,
@@ -246,11 +249,22 @@ const getFichier = async (req, res) => {
 // GET /api/demandes-audience/export
 // Admin / Agents — exporter toutes les demandes en CSV
 // ─────────────────────────────────────────────────────────────
+/** Mêmes demandes que dans la liste : toutes pour l'admin, celles de ses directions pour un agent. */
+const filtreExport = async (req) => {
+  const where = { del: 0 };
+  if (!getUserRoles(req.user).includes('ADMIN')) {
+    const directionIds = await resolveAgentDirection(req.user.agentId);
+    if (directionIds.length) where.direction_iddirection = { [Op.in]: directionIds };
+  }
+  return where;
+};
+
 const exportAudiences = async (req, res) => {
   try {
     const { DemandeAudience, Candidat } = require('../models');
 
     const demandes = await DemandeAudience.findAll({
+      where: await filtreExport(req),
       include: [{
         model: Candidat,
         as: 'candidat',
@@ -278,8 +292,7 @@ const exportAudiences = async (req, res) => {
       fmt(d.createdDate),
     ]);
 
-    const esc = (v) => `"${String(v).replace(/"/g, '""')}"`;
-    const csv = '﻿' + [headers.map(esc).join(';'), ...rows.map(r => r.map(esc).join(';'))].join('\r\n');
+    const csv = versCsv(headers, rows);
     const today = new Date().toISOString().slice(0, 10);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="audiences_${today}.csv"`);
@@ -296,7 +309,8 @@ const exportAudiencesPDF = async (req, res) => {
     const { genererRapportPDF, calcParMois, calcParStatut, calcParDirection } = require('../services/pdf.service');
 
     const demandes = await DemandeAudience.findAll({
-      where: { del: 0 },
+      where: await filtreExport(req),
+      attributes: { exclude: ['fichier'] },
       include: [
         { model: Candidat,  as: 'candidat',  attributes: ['nom', 'prenom', 'email', 'telephone'], required: false },
         { model: Direction, as: 'direction', attributes: ['nom', 'accronyme'], required: false },
