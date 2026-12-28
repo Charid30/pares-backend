@@ -76,6 +76,10 @@ de l'application en place, `npm install`, redémarrage des services. En cas de d
   `pm2 save` ; journal `logs\relance-portail.log`. `-InstallerTache` : tâche « PORTAIL SONABHY - relance au démarrage »
   (1 min après le démarrage) et désactive l'ancienne « PM2 - relance au demarrage » (`pm2 resurrect` à 30 s, trop tôt pour MySQL).
   `pm2 list` affiche **pid N/A et 0b** sous les Windows sans `wmic` même quand l'application tourne : se fier au port, pas au pid.
+- **PM2 sans surveillance des fichiers** (2026-12-28) : le portail tournait avec `watch`, donc chaque document déposé le relançait et pouvait
+  interrompre le dépôt en cours. `pm2 list` doit afficher `watching : disabled` ; `watch: false` ne suffit pas à l'arrêter, il faut `pm2 delete` puis
+  `pm2 start ecosystem.deploy.config.js --only portail_sonabhy --env production` et `pm2 save`. Dépôts interrompus :
+  `node scripts/verifier-depots-interrompus.js` (lecture seule).
 - **Jobs** : `setInterval` dans `src/jobs/` (ex. `stageStatusJob.js`, toutes les heures).
 
 ```
