@@ -89,15 +89,20 @@ const startServer = async () => {
       console.log('=================================');
     };
 
+    let serveur;
     if (useHttps) {
       const sslOptions = {
         key:  fs.readFileSync(sslKeyPath),
         cert: fs.readFileSync(sslCertPath),
       };
-      https.createServer(sslOptions, app).listen(PORT, '0.0.0.0', serverCallback);
+      serveur = https.createServer(sslOptions, app).listen(PORT, '0.0.0.0', serverCallback);
     } else {
-      http.createServer(app).listen(PORT, '0.0.0.0', serverCallback);
+      serveur = http.createServer(app).listen(PORT, '0.0.0.0', serverCallback);
     }
+    // Apache réutilise ses connexions vers Node. Par défaut Node les ferme après 5 s : une requête envoyée
+    // au même instant peut recevoir « 502 ». Gardées 2 minutes, au-delà du rafraîchissement des écrans (30 s).
+    serveur.keepAliveTimeout = 120_000;
+    serveur.headersTimeout = 125_000;
   } catch (error) {
     console.error('❌ Erreur au démarrage:', error.message);
     logger.error('Erreur au démarrage du serveur', { stack: error.stack, message: error.message });
