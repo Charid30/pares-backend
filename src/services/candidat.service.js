@@ -26,6 +26,7 @@ const autorisationDemande = require('./autorisationDemande.service');
 const {
   verifierLimitesStage, calculerPause, moisDansService, joursAcceptesParAnnee, versMois, retirerSuspensions,
   MAX_MOIS_PAR_SERVICE, MAX_MOIS_PAR_ANNEE, STATUTS_STAGE_ACCEPTE,
+  refusDelaiDepot,
 } = require('../utils/limitesStage.util');
 
 // Limites de durée (2026-11-27) : 6 mois par service à vie, 6 mois par année civile, pause de 2 ou 3 mois
@@ -579,7 +580,7 @@ const soumettreDemandeStage = async (candidatId, data, files) => {
     throw new Error('Le service est requis pour soumettre une demande de stage');
   }
 
-  // Date de début souhaitée : le 1er d'un mois à venir seulement (2026-12-17 ; le 15 était encore accepté au dépôt)
+  // Date de début souhaitée : le 1er d'un mois, au moins un mois à l'avance (2026-12-28)
   const debutSouhaite = new Date(data.dateDebutSouhaitee);
   if (!data.dateDebutSouhaitee || Number.isNaN(debutSouhaite.getTime())) {
     throw new Error('La date de début souhaitée est requise');
@@ -587,9 +588,8 @@ const soumettreDemandeStage = async (candidatId, data, files) => {
   if (debutSouhaite.getUTCDate() !== 1) {
     throw new Error('La date de début souhaitée doit être le 1er du mois');
   }
-  if (debutSouhaite <= new Date()) {
-    throw new Error('La date de début souhaitée doit être dans le futur');
-  }
+  const tropTot = refusDelaiDepot(debutSouhaite);
+  if (tropTot) throw new Error(tropTot);
 
   // Limites de durée : 6 mois par service à vie, 6 mois par année civile, pause après le dernier stage
   // (l'autorisation de l'admin lève la pause et, s'il l'a choisi, les limites de 6 mois)

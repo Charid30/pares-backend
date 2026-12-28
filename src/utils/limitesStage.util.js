@@ -142,7 +142,23 @@ const verifierLimitesStage = ({ stages, serviceId, debut, dureeMois, verifierPau
   }
 };
 
+/**
+ * Première date de début qu'un candidat peut demander (2026-12-28) : une demande se dépose au moins un mois à l'avance,
+ * pour le 1er d'un mois. Le 28 décembre → 1er février ; le 1er décembre → 1er janvier (un mois juste).
+ */
+const premierDebutPossible = (aujourdhui = new Date()) => iso(new Date(Date.UTC(
+  aujourdhui.getUTCFullYear(), aujourdhui.getUTCMonth() + (aujourdhui.getUTCDate() === 1 ? 1 : 2), 1)));
+
+/** Message de refus si la date demandée est trop proche, sinon null. */
+const refusDelaiDepot = (debut, aujourdhui = new Date()) => {
+  const premiere = premierDebutPossible(aujourdhui);
+  return iso(versDate(debut)) < premiere
+    ? `Une demande de stage se dépose au moins un mois à l'avance : la première date de début possible est le ${dateFr(premiere)}`
+    : null;
+};
+
 module.exports = {
+  premierDebutPossible, refusDelaiDepot,
   MAX_MOIS_PAR_SERVICE, MAX_MOIS_PAR_ANNEE, PAUSE_APRES_6_MOIS, PAUSE_SINON, STATUTS_STAGE_ACCEPTE,
   joursEntre, versMois, retirerSuspensions, joursParAnnee, joursAcceptesParAnnee, moisDansService, calculerPause, verifierLimitesStage,
 };

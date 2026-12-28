@@ -14,7 +14,7 @@ const inapp = require('../inapp.service');
 let candidat, direction, service, autreService;
 const iso = (d) => d.toISOString().split('T')[0];
 const jour = (n) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
-const premierDuMoisProchain = () => { const d = new Date(); return iso(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))); };
+const { premierDebutPossible } = require('../../utils/limitesStage.util');
 const pdf = (n) => ({ buffer: Buffer.from('%PDF'), originalname: `${n}.pdf`, size: 4 });
 const fichiers = () => Object.fromEntries(
   ['cv', 'cnib', 'casierJudiciaire', 'lettreMotivation', 'dernierDiplome'].map(n => [n, pdf(n)]));
@@ -27,7 +27,7 @@ const creerStage = (jours, statusStage, service_ = service) => Stage.create({
 });
 const deposer = (dureeStage = 1) => soumettreDemandeStage(candidat.idcandidats, {
   typeStage: 'PERFECTIONNEMENT', niveau: 'LICENCE', domaineStage: 'Réseaux', dureeStage,
-  direction_iddirection: direction.iddirection, service_idservice: service.idservice, dateDebutSouhaitee: premierDuMoisProchain(),
+  direction_iddirection: direction.iddirection, service_idservice: service.idservice, dateDebutSouhaitee: premierDebutPossible(),
 }, fichiers());
 
 beforeEach(async () => {

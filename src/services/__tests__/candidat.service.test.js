@@ -37,7 +37,7 @@ const demandeValide = (direction, service, overrides = {}) => ({
   direction_iddirection: direction.iddirection,
   service_idservice: service.idservice,
   dureeStage: 2,
-  dateDebutSouhaitee: `${new Date().getFullYear() + 1}-01-01`, // 1er d'un mois à venir
+  dateDebutSouhaitee: `${new Date().getFullYear() + 1}-02-01`, // 1er d'un mois, au moins un mois à l'avance
   ...overrides,
 });
 
@@ -54,12 +54,18 @@ describe('date de début souhaitée (1er du mois seulement)', () => {
       .rejects.toThrow('doit être le 1er du mois');
   });
 
-  test('un 1er déjà passé est refusé', async () => {
+  test('moins d\'un mois à l\'avance : refusé (passé ou mois prochain)', async () => {
     const candidat = await creerCandidat();
     const { direction, service } = await creerDirectionEtService();
     await expect(candidatService.soumettreDemandeStage(candidat.idcandidats,
       demandeValide(direction, service, { dateDebutSouhaitee: '2020-01-01' }), fichiersComplets()))
-      .rejects.toThrow('dans le futur');
+      .rejects.toThrow("au moins un mois à l'avance");
+    const d = new Date();
+    if (d.getUTCDate() === 1) return; // le 1er, le mois prochain est à un mois juste
+    const moisProchain = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString().split('T')[0];
+    await expect(candidatService.soumettreDemandeStage(candidat.idcandidats,
+      demandeValide(direction, service, { dateDebutSouhaitee: moisProchain }), fichiersComplets()))
+      .rejects.toThrow("au moins un mois à l'avance");
   });
 });
 

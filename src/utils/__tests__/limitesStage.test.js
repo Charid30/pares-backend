@@ -1,10 +1,24 @@
 // Limites de durée des stages (2026-11-27) : 6 mois par service à vie, 6 mois par année civile,
 // pause de 3 mois après 6 mois dans un service, sinon 2 mois.
-const { retirerSuspensions, verifierLimitesStage, calculerPause, moisDansService, versMois, joursEntre } = require('../limitesStage.util');
+const { retirerSuspensions, verifierLimitesStage, calculerPause, moisDansService, versMois, joursEntre, premierDebutPossible, refusDelaiDepot } = require('../limitesStage.util');
 
 const SEBD = 1;
 const RESEAU = 2;
 const le = (iso) => new Date(`${iso}T10:00:00Z`);
+
+describe('dépôt au moins un mois à l\'avance', () => {
+  test.each([
+    ['2026-12-28', '2027-02-01'], ['2026-12-01', '2027-01-01'], ['2026-12-02', '2027-02-01'],
+    ['2027-01-31', '2027-03-01'], ['2026-11-30', '2027-01-01'],
+  ])('déposée le %s : à partir du %s', (jour, premiere) => {
+    expect(premierDebutPossible(le(jour))).toBe(premiere);
+  });
+
+  test('janvier refusé fin décembre, février accepté', () => {
+    expect(refusDelaiDepot('2027-01-01', le('2026-12-28'))).toMatch(/0?1\/0?2\/2027/);
+    expect(refusDelaiDepot('2027-02-01', le('2026-12-28'))).toBeNull();
+  });
+});
 
 describe('calcul des mois', () => {
   test('un stage du 01/01 au 30/06 compte 6 mois, février 2 mois pour deux mois', () => {
