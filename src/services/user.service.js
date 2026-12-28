@@ -1,5 +1,5 @@
 // src/services/user.service.js - Service de gestion des utilisateurs et agents
-const { User, Agent, AgentDirection, Role, Service, Direction, UserAgent, UserRole, sequelize } = require('../models');
+const { User, Agent, AgentDirection, Role, Service, Direction, UserAgent, UserRole, ProfilDrh, sequelize } = require('../models');
 const bcrypt = require('bcryptjs');
 const { Op } = require('sequelize');
 const notifService = require('./notification.service');
@@ -26,6 +26,14 @@ const normalizeRoleInput = (data) => {
 
   if (ids.length === 0) return null;
   return { principal: ids[0], additional: ids.slice(1), all: ids };
+};
+
+/** Le DRH titulaire peut être un agent : sans son compte, plus personne ne signerait les conventions. */
+const assertPasDrhTitulaire = async (agentId) => {
+  const profil = await ProfilDrh.findByPk(1).catch(() => null);
+  if (profil?.user_idusers && await UserAgent.count({ where: { agents_idagents: agentId, users_idusers: profil.user_idusers } })) {
+    throw new Error('Cet agent est le DRH titulaire : nommez un autre DRH d\'abord (écran « Profil DRH »)');
+  }
 };
 
 /**
@@ -504,6 +512,7 @@ const updateAgent = async (id, data, modifiedBy) => {
  * Supprimer un agent (soft delete)
  */
 const deleteAgent = async (id, deletedBy) => {
+  await assertPasDrhTitulaire(id);
   const transaction = await sequelize.transaction();
 
   try {
@@ -558,6 +567,7 @@ const toggleAgentActif = async (id, actif) => {
   if (agent.compteInterim) {
     throw new Error('Compte d\'intérim : il est actif seulement pendant ses périodes d\'intérim (écran « Intérims »)');
   }
+  if (!actif) await assertPasDrhTitulaire(id);
   await agent.update({ actif, lastModifiedDate: new Date() });
   return agent;
 };

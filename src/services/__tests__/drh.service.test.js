@@ -6,9 +6,10 @@ jest.mock('../../utils/fileStorage.util', () => ({
 }));
 
 const { resetDb } = require('../../__tests__/helpers/testDb');
-const { Agent, User, Role, ProfilDrh } = require('../../models');
+const { Agent, User, UserAgent, Role, ProfilDrh } = require('../../models');
 const fileStorage = require('../../utils/fileStorage.util');
 const drhService = require('../drh.service');
+const userService = require('../user.service');
 
 const PNG = { buffer: Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(20)]) };
 const MOT_DE_PASSE = 'P@ssw0rd1';
@@ -113,6 +114,77 @@ describe('profil DRH — titulaire', () => {
       .rejects.toThrow('Mot de passe incorrect');
     await drhService.deposerImage({ type: 'SIGNATURE', fichier: PNG, userId: compte.idusers, motDePasse: MOT_DE_PASSE, auteur: 'drh' });
     expect(fileStorage.deleteFile).toHaveBeenCalledWith('uploads/signatures-drh/test-1.png');
+  });
+});
+
+describe('profil DRH — agent existant', () => {
+  const creerAgentLie = async (options = {}) => {
+    const lie = await creerAgent();
+    await UserAgent.create({ users_idusers: lie.user.idusers, agents_idagents: lie.agent.idagents });
+    if (Object.keys(options).length) await lie.agent.update(options);
+    return lie;
+  };
+  const etatDe = ({ agent, user }) => drhService.getEtat({ userId: user.idusers, agentId: agent.idagents });
+
+  test('un agent nommé garde son compte et son rôle, et devient signataire', async () => {
+    const dedie = await creerTitulaire();
+    const choisi = await creerAgentLie();
+    const vue = await drhService.nommerTitulaireExistant({ agentId: choisi.agent.idagents, titre: 'Officier', ...admin });
+
+    expect(vue.titulaire).toMatchObject({ nom: choisi.agent.nom, titre: 'Officier', compteAgent: true });
+    expect(await etatDe(choisi)).toMatchObject({ estTitulaire: true, estSignataireActif: true, etapesRequises: ['SIGNATURE', 'CACHET'] });
+    expect((await User.findByPk(choisi.user.idusers)).role_idrole).toBe(role.idrole);
+    expect((await User.findByPk(dedie.idusers)).del).toBeTruthy(); // le compte dédié, lui, est supprimé
+  });
+
+  test('remplacé ou retiré, l\'agent garde son compte et perd seulement le profil DRH', async () => {
+    const premier = await creerAgentLie();
+    const second = await creerAgentLie();
+    await drhService.nommerTitulaireExistant({ agentId: premier.agent.idagents, ...admin });
+    await drhService.deposerImage({ type: 'SIGNATURE', fichier: PNG, userId: premier.user.idusers, agentId: premier.agent.idagents, auteur: 'a' });
+    await drhService.nommerTitulaireExistant({ agentId: second.agent.idagents, ...admin });
+    expect(await etatDe(premier)).toBeNull();
+    expect((await ProfilDrh.findByPk(1)).signature_path).toBeNull();
+    await drhService.retirerTitulaire(admin);
+    expect(await etatDe(second)).toBeNull();
+    for (const { user } of [premier, second]) expect((await User.findByPk(user.idusers)).del).toBeFalsy();
+  });
+
+  test('liste : ni administrateur, ni compte désactivé ou d\'intérim, ni agent sans compte, ni titulaire actuel', async () => {
+    const ok = await creerAgentLie();
+    const titulaire = await creerAgentLie();
+    const desactive = await creerAgentLie({ actif: false });
+    await creerAgentLie({ compteInterim: true });
+    await creerAgent(); // sans compte lié
+    const chef = await creerAgentLie();
+    const roleAdmin = await Role.create({ accronyme: 'ADMIN', description: 'Admin' });
+    await chef.user.update({ role_idrole: roleAdmin.idrole });
+    await drhService.nommerTitulaireExistant({ agentId: titulaire.agent.idagents, ...admin });
+
+    expect((await drhService.listerComptes()).map((c) => c.idagents)).toEqual([ok.agent.idagents]);
+    for (const { agent } of [desactive, chef, titulaire]) {
+      await expect(drhService.nommerTitulaireExistant({ agentId: agent.idagents, ...admin })).rejects.toThrow('Choisissez un agent actif');
+    }
+  });
+
+  test('un intérimaire nommé titulaire : son intérim s\'arrête ; il ne peut pas être son propre intérimaire', async () => {
+    await creerTitulaire();
+    const choisi = await creerAgentLie();
+    const periode = { agentId: choisi.agent.idagents, dateDebut: jour(0), dateFin: jour(5), ...admin, parAdmin: true };
+    await drhService.nommerInterim(periode);
+    const vue = await drhService.nommerTitulaireExistant({ agentId: choisi.agent.idagents, ...admin });
+    expect(vue.interims[0].statut).toBe('ARRETE');
+    expect((await drhService.getSignataireActif()).type).toBe('TITULAIRE');
+    await expect(drhService.nommerInterim(periode)).rejects.toThrow('propre intérimaire');
+  });
+
+  test('l\'agent DRH titulaire ne peut être ni supprimé ni désactivé', async () => {
+    const choisi = await creerAgentLie();
+    await drhService.nommerTitulaireExistant({ agentId: choisi.agent.idagents, ...admin });
+    await expect(userService.deleteAgent(choisi.agent.idagents, 'admin')).rejects.toThrow('DRH titulaire');
+    await expect(userService.toggleAgentActif(choisi.agent.idagents, false)).rejects.toThrow('DRH titulaire');
+    await drhService.retirerTitulaire(admin);
+    await expect(userService.toggleAgentActif(choisi.agent.idagents, false)).resolves.toBeTruthy();
   });
 });
 

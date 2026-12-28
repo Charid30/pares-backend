@@ -487,6 +487,10 @@ pares-frontend/src/features/dashboard/
   rôle `DRH`, **aucun profil agent**, identité et distinction imprimée dans `profil_drh` (ligne unique id = 1), interface propre
   `/dashboard/drh` (`DrhLayout`, `getDashboardRoute`). Créer un nouveau compte **supprime le précédent** et efface sa signature ;
   le **cachet de la DRH** est conservé. Service `drh.service.js`, routes `/api/drh` et `/api/drh/admin`.
+- **Ou un agent existant** (2026-12-28, « Compte existant », `nommerTitulaireExistant`) : il **garde son compte**, son mot de passe, ses rôles et
+  son espace agent (menus « Profil DRH » et « Documents à signer »). Remplacé ou retiré, il perd seulement le profil DRH et sa signature : son
+  compte n'est **jamais supprimé** (`estCompteAgent` ; seul un compte dédié l'est). Exclus : administrateurs, comptes désactivés ou d'intérim,
+  agents sans compte. Tant qu'il est titulaire : ni suppression, ni désactivation (`assertPasDrhTitulaire`), ni intérimaire de lui-même.
 - **Étape obligatoire** : tant que le titulaire (ou l'intérimaire en cours) n'a pas déposé sa signature / le cachet, `drhEtapeGuard`
   renvoie vers son profil (`user.drh.etapesRequises`, calcul tolérant : une erreur ne bloque jamais la connexion).
 - **Intérim** nommé par le DRH titulaire **ou l'admin**, sur une période (dates incluses), un seul à la fois ; l'intérimaire **garde son

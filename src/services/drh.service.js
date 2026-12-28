@@ -3,7 +3,9 @@
 //
 // Règles (validées avec l'administration le 2026-10-23) :
 //   - Profil UNIQUE (table profil_drh, ligne id = 1) : un COMPTE DÉDIÉ créé par l'admin (rôle DRH, sans profil
-//     agent). En créer un nouveau supprime le précédent. La signature est personnelle (effacée au changement de
+//     agent), ou depuis le 2026-12-28 le COMPTE D'UN AGENT EXISTANT, qui garde son espace, ses rôles et son mot de
+//     passe et signe depuis « Documents à signer ». Changer de titulaire supprime le compte dédié précédent, jamais
+//     un compte d'agent (il perd seulement le profil DRH). La signature est personnelle (effacée au changement de
 //     titulaire) ; le cachet est celui de la DRH (conservé).
 //   - À sa connexion, le titulaire doit déposer sa signature et le cachet s'ils manquent (etapesRequises).
 //   - Intérim : nommé par le DRH titulaire ou l'admin, sur une période précise (dates incluses), un seul à la
@@ -13,9 +15,10 @@
 //     uploads/signatures-drh/ ; seul leur propriétaire peut les afficher. Remplacer une image déjà déposée
 //     demande le mot de passe.
 const { Op } = require('sequelize');
-const { ProfilDrh, InterimDrh, Agent, User, Role, Direction, sequelize } = require('../models');
+const { ProfilDrh, InterimDrh, Agent, User, UserAgent, Role, Direction, sequelize } = require('../models');
 const fileStorage = require('../utils/fileStorage.util');
 const auditService = require('./audit.service');
+const { includesDirectionsAgent, getAgentDirections } = require('../utils/agentDirections.util');
 
 const SOUS_DOSSIER = 'signatures-drh';
 const TAILLE_MAX = 1024 * 1024; // 1 Mo
@@ -196,7 +199,10 @@ const getVue = async () => {
   const signataire = await getSignataireActif();
   return {
     titulaire: profil.user_idusers
-      ? { nom: profil.nom, prenom: profil.prenom, email: profil.email, titre: profil.titre, username: profil.compte?.username || null }
+      ? {
+        nom: profil.nom, prenom: profil.prenom, email: profil.email, titre: profil.titre, username: profil.compte?.username || null,
+        compteAgent: await estCompteAgent(profil.user_idusers), // agent existant : son compte est conservé s'il est remplacé
+      }
       : null,
     nommePar: profil.nommePar,
     nommeLe: profil.nommeLe,
@@ -213,11 +219,16 @@ const getAgentActif = async (agentId) => {
   return agent;
 };
 
+/** Le titulaire est-il un agent existant (et non un compte créé pour le DRH) ? */
+const estCompteAgent = async (userId, transaction) =>
+  (await UserAgent.count({ where: { users_idusers: userId }, transaction })) > 0;
+
+/** Supprime le compte dédié du titulaire sortant ; le compte d'un agent est conservé tel quel. */
 const supprimerCompteTitulaire = async (profil, transaction) => {
-  if (profil.user_idusers) await User.update({ del: 1 }, { where: { idusers: profil.user_idusers }, transaction });
+  if (profil.user_idusers && !(await estCompteAgent(profil.user_idusers, transaction))) await User.update({ del: 1 }, { where: { idusers: profil.user_idusers }, transaction });
 };
 
-/** Admin : créer le compte du DRH titulaire. Le compte précédent est supprimé et sa signature effacée. */
+/** Admin : créer le compte du DRH titulaire. Le compte dédié précédent est supprimé et sa signature effacée. */
 const creerCompteTitulaire = async ({ nom, prenom, email, titre, username, motDePasse, auteur, auteurAgentId, ip }) => {
   if (!nom?.trim() || !prenom?.trim() || !email?.trim()) throw erreur('Nom, prénom et e-mail requis');
   if (!/^\S{3,}$/.test(username || '')) throw erreur('Nom d\'utilisateur requis, en un seul mot');
@@ -250,6 +261,68 @@ const creerCompteTitulaire = async ({ nom, prenom, email, titre, username, motDe
   return getVue();
 };
 
+/**
+ * Agents pouvant devenir DRH titulaire : compte de connexion actif, hors administrateurs (leur espace n'a pas l'écran
+ * de signature), comptes d'intérim (actifs seulement par périodes) et titulaire actuel.
+ */
+const chargerAgentsEligibles = async (agentId) => {
+  const profil = await getProfil();
+  const agents = await Agent.findAll({
+    where: { del: 0, actif: true, compteInterim: false, ...(agentId ? { idagents: agentId } : {}) },
+    attributes: ['idagents', 'nom', 'prenom', 'matricule', 'email'],
+    include: [
+      {
+        model: User, as: 'users', where: { del: 0 }, required: true, attributes: ['idusers', 'username', 'role_idrole'], through: { attributes: [] },
+        include: [
+          { model: Role, as: 'role', attributes: ['accronyme'], required: false },
+          { model: Role, as: 'additionalRoles', attributes: ['accronyme'], through: { attributes: [] }, required: false },
+        ],
+      },
+      ...includesDirectionsAgent(),
+    ],
+    order: [['nom', 'ASC'], ['prenom', 'ASC']],
+  });
+  return agents.filter(({ users: [compte] }) => compte.idusers !== profil.user_idusers
+    && ![compte.role, ...(compte.additionalRoles || [])].some((r) => r?.accronyme === 'ADMIN'));
+};
+
+const listerComptes = async () => {
+  const agents = await chargerAgentsEligibles();
+  return agents.map((a) => ({
+    idagents: a.idagents, nom: a.nom, prenom: a.prenom, matricule: a.matricule, email: a.email, username: a.users[0].username,
+    direction: getAgentDirections(a).map((d) => d.accronyme || d.nom).join(', ') || null,
+  }));
+};
+
+/** Admin : nommer DRH titulaire un agent existant. Il garde son compte, son mot de passe, ses rôles et son espace. */
+const nommerTitulaireExistant = async ({ agentId, titre, auteur, auteurAgentId, ip }) => {
+  const [agent] = agentId ? await chargerAgentsEligibles(agentId) : [];
+  if (!agent) throw erreur('Choisissez un agent actif, avec un compte de connexion, qui n\'est ni administrateur ni déjà DRH titulaire');
+  if (!agent.email) throw erreur('Cet agent n\'a pas d\'adresse e-mail : complétez sa fiche d\'abord');
+
+  const profil = await getProfil();
+  const ancienneSignature = profil.signature_path;
+  const ancienCompte = profil.user_idusers;
+  await sequelize.transaction(async (transaction) => {
+    await supprimerCompteTitulaire(profil, transaction);
+    // Il devient titulaire : ses propres intérims du DRH n'ont plus d'objet
+    await InterimDrh.update({ arreteLe: new Date(), arretePar: auteur }, {
+      where: { agent_idagents: agent.idagents, arreteLe: null, dateFin: { [Op.gte]: aujourdhui() } }, transaction,
+    });
+    await profil.update({
+      user_idusers: agent.users[0].idusers, nom: agent.nom, prenom: agent.prenom, email: agent.email, titre: titre?.trim() || null,
+      nommePar: auteur, nommeLe: new Date(), signature_path: null, signatureDeposeeLe: null,
+    }, { transaction });
+  });
+  if (ancienneSignature) fileStorage.deleteFile(ancienneSignature);
+
+  await auditService.log({
+    agentId: auteurAgentId, agentNom: auteur, module: 'DRH', action: 'DRH_AGENT_NOMME', entityId: profil.user_idusers, ip,
+    details: { agent: agent.idagents, ancienCompte },
+  });
+  return getVue();
+};
+
 /** Admin : modifier l'identité imprimée sur les documents, sans changer de titulaire. */
 const modifierIdentite = async ({ nom, prenom, email, titre, auteur, auteurAgentId, ip }) => {
   const profil = await getProfil();
@@ -260,7 +333,7 @@ const modifierIdentite = async ({ nom, prenom, email, titre, auteur, auteurAgent
   return getVue();
 };
 
-/** Admin : retirer le DRH titulaire (son compte est supprimé ; le cachet est conservé). */
+/** Admin : retirer le DRH titulaire (compte dédié supprimé, compte d'agent conservé ; le cachet est conservé). */
 const retirerTitulaire = async ({ auteur, auteurAgentId, ip }) => {
   const profil = await getProfil();
   if (!profil.user_idusers) return getVue();
@@ -292,6 +365,9 @@ const nommerInterim = async ({ agentId, dateDebut, dateFin, auteur, auteurAgentI
   if (dateFin < dateDebut) throw erreur('La date de fin doit être après la date de début');
 
   const agent = await getAgentActif(agentId);
+  if (await UserAgent.count({ where: { agents_idagents: agent.idagents, users_idusers: profil.user_idusers } })) {
+    throw erreur('Le DRH titulaire ne peut pas être son propre intérimaire');
+  }
 
   const chevauchement = (await interimsNonTermines())
     .find((i) => i.dateDebut <= dateFin && i.dateFin >= dateDebut);
@@ -342,6 +418,8 @@ module.exports = {
   lireImage,
   getVue,
   creerCompteTitulaire,
+  listerComptes,
+  nommerTitulaireExistant,
   modifierIdentite,
   retirerTitulaire,
   nommerInterim,

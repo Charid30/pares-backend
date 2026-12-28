@@ -922,7 +922,11 @@ const onDocumentASigner = async (document) => {
     where: { arreteLe: null, dateDebut: { [Op.lte]: jour }, dateFin: { [Op.gte]: jour } },
     include: [{ model: Agent, as: 'agent', attributes: ['idagents', 'email'] }],
   });
-  const lien = `${FRONTEND}/dashboard/drh`;
+  // Titulaire avec un compte d'agent, ou intérimaire : ils signent depuis l'espace agent
+  const { UserAgent } = require('../models');
+  const lienTitulaire = !interim && profil?.user_idusers ? await UserAgent.findOne({ where: { users_idusers: profil.user_idusers } }) : null;
+  const agentId = interim?.agent?.idagents || lienTitulaire?.agents_idagents || null;
+  const lien = `${FRONTEND}${agentId ? '/dashboard/agent/documents-drh' : '/dashboard/drh'}`;
   const titre = 'Document à signer';
   const message = `Le document de ${nomDuCandidat(document)} attend votre signature.`;
   const html = emailService.buildBaseTemplate(`
@@ -932,8 +936,8 @@ const onDocumentASigner = async (document) => {
   `, titre);
   const email = interim?.agent?.email || profil?.email;
   if (email) await emailService.sendEmail({ to: email, subject: titre, html }).catch(e => console.error('❌ E-mail DRH:', e.message));
-  if (interim?.agent) {
-    await inapp.push({ recipientType: 'AGENT', recipientId: interim.agent.idagents, type: 'DOCUMENT_A_SIGNER', titre, message, link: lien });
+  if (agentId) {
+    await inapp.push({ recipientType: 'AGENT', recipientId: agentId, type: 'DOCUMENT_A_SIGNER', titre, message, link: lien });
   }
 };
 

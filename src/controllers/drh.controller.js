@@ -76,6 +76,13 @@ const creerCompteTitulaire = envoyer(async (req, res) =>
     ...req.body, auteur: auteurDe(req), auteurAgentId: req.user.agentId, ip: req.ip,
   }), 'Compte du DRH créé'));
 
+const listerComptes = envoyer(async (req, res) => success(res, await drhService.listerComptes()));
+
+const nommerTitulaireExistant = envoyer(async (req, res) =>
+  success(res, await drhService.nommerTitulaireExistant({
+    agentId: Number(req.body?.agentId), titre: req.body?.titre, auteur: auteurDe(req), auteurAgentId: req.user.agentId, ip: req.ip,
+  }), 'DRH titulaire nommé'));
+
 const modifierIdentite = envoyer(async (req, res) =>
   success(res, await drhService.modifierIdentite({
     ...req.body, auteur: auteurDe(req), auteurAgentId: req.user.agentId, ip: req.ip,
@@ -97,6 +104,8 @@ module.exports = {
   arreterInterim,
   getVueAdmin,
   creerCompteTitulaire,
+  listerComptes,
+  nommerTitulaireExistant,
   modifierIdentite,
   retirerTitulaire,
 };
