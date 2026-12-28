@@ -70,6 +70,14 @@ de l'application en place, `npm install`, redémarrage des services. En cas de d
   (tous ou ceux de directions choisies), tout le monde. Cloche (type `ANNONCE`, `bulkCreate`) **et** push en arrière-plan
   (`pushService.envoyerPushEnMasse`) ; historique `notification_diffusion` (`migration_prod_notification_diffusion.sql`)
   avec le bilan des push ; journal d'audit `NOTIFICATION_DIFFUSEE`. `diffusion.service.js`.
+- **Décorations de fêtes** (2026-12-28) : écran admin « Décorations » (`/admin/decorations`, `/api/admin/decorations`, **ADMIN seul**) : Noël, fin
+  d'année, Tabaski, chacune activable avec une période (jours inclus), « tout le portail » ou « accueil et connexion seulement », et des vœux sur
+  l'accueil. Affichage et arrêt automatiques aux dates ; deux fêtes activées ne peuvent pas se croiser. Table `decoration_fete`
+  (`migration_prod_decorations_fetes.sql`, tout désactivé au départ), lecture publique `GET /api/decorations/du-jour`, journal `DECORATION_MODIFIEE`.
+  Dates de Tabaski à saisir chaque année. Frontend : `shared/components/decoration-fete` (calque `z-[35]`, sans clic, sous l'en-tête et à droite de
+  la barre latérale ; `data-zone-decor` = panneau à décorer sur les pages de connexion), scènes Three.js dans `scene-fetes.ts`, **chargées seulement
+  si une fête est active** ; immobile sans carte graphique ou si l'utilisateur réduit les animations, absente sans WebGL.
+  Tests : `decoration.service.test.js`, `decoration-fete.spec.ts`.
 - **Relance du backend sur le serveur** (2026-12-22) : `scripts\relancer-portail.ps1` (PowerShell administrateur) — démarre
   MySQL / Apache s'ils sont arrêtés, **attend MySQL**, vérifie que le portail **répond** sur son port et ne relance
   (`pm2 startOrRestart ecosystem.deploy.config.js`) que s'il ne répond pas (`-Forcer` : toujours ; `-Diagnostic` : rien), puis

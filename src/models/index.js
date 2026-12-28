@@ -63,6 +63,8 @@ const AgentNotificationPref = require('./AgentNotificationPref')(sequelize);
 const Notification = require('./Notification')(sequelize);
 // Table créée par migrations/migration_prod_notification_diffusion.sql
 const NotificationDiffusion = require('./NotificationDiffusion')(sequelize);
+// Table créée par migrations/migration_prod_decorations_fetes.sql
+const DecorationFete = require('./DecorationFete')(sequelize);
 
 // Auth
 const PasswordResetToken = require('./PasswordResetToken')(sequelize);
@@ -586,6 +588,7 @@ module.exports = {
   // Notifications in-app
   Notification,
   NotificationDiffusion,
+  DecorationFete,
   PushSubscription,
 
   // Auth
