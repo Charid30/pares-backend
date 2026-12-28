@@ -196,7 +196,7 @@ pares-frontend/src/features/dashboard/
   injoignable ou en maintenance et erreurs non traitées (`GestionErreurs`) → toast, un même message par minute au plus. **Coupure passagère**
   (2026-12-28) : une lecture (GET) en 0 / 502 / 503 / 504 est retentée après 1 s puis 3 s, jamais une écriture ; les rafraîchissements
   automatiques (`enArrierePlan()` : badges, activités, cloche) n'affichent rien et continuent après une erreur ; message de panne (avec le code)
-  toutes les 5 min au plus. Node garde les connexions d'Apache 2 min (`keepAliveTimeout`, server.js). Connexion : message si
+  toutes les 5 min au plus. Node ferme la connexion d'Apache après chaque réponse (`maxRequestsPerSocket = 1`, server.js) : réutilisée, elle donnait des 502. Connexion : message si
   l'espace ne s'ouvre pas après une connexion réussie. `index.html` : message après 12 s si l'application ne démarre pas.
   Tests : `alerte.service.spec.ts`, `login.spec.ts`.
 - `/dashboard/candidat/mes-stages` (liens des e-mails et notifications) redirige vers `/dashboard/candidat/stages`.

@@ -99,10 +99,9 @@ const startServer = async () => {
     } else {
       serveur = http.createServer(app).listen(PORT, '0.0.0.0', serverCallback);
     }
-    // Apache réutilise ses connexions vers Node. Par défaut Node les ferme après 5 s : une requête envoyée
-    // au même instant peut recevoir « 502 ». Gardées 2 minutes, au-delà du rafraîchissement des écrans (30 s).
-    serveur.keepAliveTimeout = 120_000;
-    serveur.headersTimeout = 125_000;
+    // Derrière Apache : une connexion par requête (« Connection: close »). Sinon Apache réutilise une connexion que Node
+    // vient de fermer et répond « 502 » (OS 10054 dans son journal, 2026-12-28). Sans coût notable en local.
+    if (!useHttps) serveur.maxRequestsPerSocket = 1;
   } catch (error) {
     console.error('❌ Erreur au démarrage:', error.message);
     logger.error('Erreur au démarrage du serveur', { stack: error.stack, message: error.message });
