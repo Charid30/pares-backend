@@ -35,6 +35,11 @@ const deposerImage = (type) => envoyer(async (req, res) =>
     ip: req.ip,
   }), type === 'CACHET' ? 'Cachet enregistré' : 'Signature enregistrée'));
 
+const supprimerImage = (type, parAdmin) => envoyer(async (req, res) =>
+  success(res, await drhService.supprimerImage({
+    type, parAdmin, agentId: req.user.agentId, userId: req.user.id, motDePasse: req.body?.motDePasse, auteur: auteurDe(req), ip: req.ip,
+  }), type === 'CACHET' ? 'Cachet supprimé' : 'Signature supprimée'));
+
 const lireImage = (type) => envoyer(async (req, res) => {
   const contenu = await drhService.lireImage({ type, userId: req.user.id, agentId: req.user.agentId });
   res.set('Content-Type', 'image/png');
@@ -97,6 +102,7 @@ module.exports = {
   getMonEtat,
   getVueDrh,
   deposerImage,
+  supprimerImage,
   lireImage,
   listerAgents,
   listerAgentsPourDrh,

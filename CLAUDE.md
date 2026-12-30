@@ -523,6 +523,8 @@ pares-frontend/src/features/dashboard/
   période, **seul l'intérimaire signe**, le titulaire consulte.
 - Images : photo préparée dans le navigateur (`shared/utils/image-signature.ts`) ; serveur : PNG vérifié, 1 Mo,
   `uploads/signatures-drh/` ; visibles **par leur seul propriétaire** ; remplacer une image demande le mot de passe. Journal d'audit, module `DRH`.
+  **Retoucher** (gomme ou zone à effacer, sur l'image déposée ou une nouvelle photo) et **Supprimer** (2026-12-30) : par le propriétaire, avec son mot
+  de passe ; l'admin peut supprimer, sans la voir, la signature du titulaire ou le cachet. L'image est alors redemandée ; documents déjà signés inchangés.
 
 ## Convention et attestation générées (janvier 2027)
 

@@ -31,6 +31,8 @@ router.get('/admin/comptes', authorize('ADMIN'), ctrl.listerComptes);
 router.post('/admin/titulaire/existant', authorize('ADMIN'), ctrl.nommerTitulaireExistant);
 router.put('/admin/titulaire', authorize('ADMIN'), ctrl.modifierIdentite);
 router.delete('/admin/titulaire', authorize('ADMIN'), ctrl.retirerTitulaire);
+router.put('/admin/signature/supprimer', authorize('ADMIN'), ctrl.supprimerImage('SIGNATURE', true));
+router.put('/admin/cachet/supprimer', authorize('ADMIN'), ctrl.supprimerImage('CACHET', true));
 router.post('/admin/interims', authorize('ADMIN'), ctrl.nommerInterim(true));
 router.put('/admin/interims/:id/arreter', authorize('ADMIN'), ctrl.arreterInterim(true));
 
@@ -41,6 +43,8 @@ router.get('/signature', ctrl.lireImage('SIGNATURE'));
 router.get('/cachet', ctrl.lireImage('CACHET'));
 router.post('/signature', uneImage, ctrl.deposerImage('SIGNATURE'));
 router.post('/cachet', uneImage, ctrl.deposerImage('CACHET'));
+router.put('/signature/supprimer', ctrl.supprimerImage('SIGNATURE', false));
+router.put('/cachet/supprimer', ctrl.supprimerImage('CACHET', false));
 router.get('/agents', ctrl.listerAgentsPourDrh);
 router.post('/interims', ctrl.nommerInterim(false));
 router.put('/interims/:id/arreter', ctrl.arreterInterim(false));

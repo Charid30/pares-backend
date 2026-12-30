@@ -13,7 +13,8 @@
 //     (déposée à sa connexion) et le cachet de la DRH.
 //   - Les images (PNG à fond transparent, préparées par le navigateur) sont rangées dans
 //     uploads/signatures-drh/ ; seul leur propriétaire peut les afficher. Remplacer une image déjà déposée
-//     demande le mot de passe.
+//     ou la supprimer demande le mot de passe. L'admin peut supprimer (sans la voir) la signature du titulaire ou le
+//     cachet : l'image est alors redemandée au DRH. Les documents déjà signés ne changent pas.
 const { Op } = require('sequelize');
 const { ProfilDrh, InterimDrh, Agent, User, UserAgent, Role, Direction, sequelize } = require('../models');
 const fileStorage = require('../utils/fileStorage.util');
@@ -113,7 +114,7 @@ const verifierPng = (fichier) => {
 const verifierMotDePasse = async (userId, motDePasse) => {
   const user = await User.findByPk(userId);
   if (!user || !motDePasse || !(await user.comparePassword(motDePasse))) {
-    throw erreur('Mot de passe incorrect : il est demandé pour remplacer une image déjà déposée', 403);
+    throw erreur('Mot de passe incorrect : il est demandé pour modifier ou supprimer une image déjà déposée', 403);
   }
 };
 
@@ -157,6 +158,31 @@ const deposerImage = async ({ type, fichier, agentId, userId, motDePasse, auteur
     details: { interim: !!etat.interim && type === 'SIGNATURE' },
   });
   return getEtat({ userId, agentId });
+};
+
+/**
+ * Suppression d'une image : par le DRH connecté (mot de passe exigé ; cachet : titulaire seulement) ou par l'admin
+ * (signature du titulaire ou cachet). Plus aucune signature n'est possible tant que l'image n'est pas redéposée.
+ */
+const supprimerImage = async ({ type, agentId, userId, motDePasse, parAdmin = false, auteur, ip }) => {
+  if (!['SIGNATURE', 'CACHET'].includes(type)) throw erreur('Type d\'image inconnu');
+  const etat = parAdmin ? null : await getEtat({ userId, agentId });
+  if (!parAdmin && !etat) throw erreur('Réservé au DRH titulaire ou à son intérimaire', 403);
+  if (type === 'CACHET' && !parAdmin && !etat.estTitulaire) throw erreur('Seul le DRH titulaire peut supprimer le cachet', 403);
+
+  const interim = type === 'SIGNATURE' && etat?.interim;
+  const cible = interim ? await InterimDrh.findByPk(interim.id) : await getProfil();
+  const [champ, champDate] = type === 'CACHET' ? ['cachet_path', 'cachetDeposeLe'] : ['signature_path', 'signatureDeposeeLe'];
+  const chemin = cible[champ];
+  if (!chemin) throw erreur('Aucune image déposée', 404);
+  if (!parAdmin) await verifierMotDePasse(userId, motDePasse);
+
+  await cible.update({ [champ]: null, [champDate]: null });
+  fileStorage.deleteFile(chemin);
+  await auditService.log({
+    agentId, agentNom: auteur, module: 'DRH', action: `DRH_${type}_SUPPRIME`, ip, details: { interim: !!interim, parAdmin },
+  });
+  return parAdmin ? getVue() : getEtat({ userId, agentId });
 };
 
 /** Image du DRH connecté (lui seul peut la voir). */
@@ -415,6 +441,7 @@ module.exports = {
   getEtat,
   getSignataireActif,
   deposerImage,
+  supprimerImage,
   lireImage,
   getVue,
   creerCompteTitulaire,

@@ -117,6 +117,46 @@ describe('profil DRH — titulaire', () => {
   });
 });
 
+describe('profil DRH — suppression d\'une image', () => {
+  const deposer = async () => {
+    const compte = await creerTitulaire();
+    await drhService.deposerImage({ type: 'SIGNATURE', fichier: PNG, userId: compte.idusers, auteur: 'drh' });
+    await drhService.deposerImage({ type: 'CACHET', fichier: PNG, userId: compte.idusers, auteur: 'drh' });
+    return compte;
+  };
+
+  test('le titulaire supprime avec son mot de passe ; l\'image est redemandée', async () => {
+    const compte = await deposer();
+    await expect(drhService.supprimerImage({ type: 'CACHET', userId: compte.idusers, motDePasse: 'faux' })).rejects.toThrow('Mot de passe incorrect');
+    expect((await ProfilDrh.findByPk(1)).cachet_path).not.toBeNull();
+
+    const etat = await drhService.supprimerImage({ type: 'CACHET', userId: compte.idusers, motDePasse: MOT_DE_PASSE, auteur: 'drh' });
+    expect(etat.etapesRequises).toEqual(['CACHET']);
+    expect(fileStorage.deleteFile).toHaveBeenCalledWith('uploads/signatures-drh/test-2.png');
+    await expect(drhService.supprimerImage({ type: 'CACHET', userId: compte.idusers, motDePasse: MOT_DE_PASSE })).rejects.toThrow('Aucune image');
+  });
+
+  test('l\'admin supprime sans mot de passe ; un autre utilisateur ne peut pas', async () => {
+    await deposer();
+    const { agent, user } = await creerAgent();
+    await expect(drhService.supprimerImage({ type: 'SIGNATURE', userId: user.idusers, agentId: agent.idagents, motDePasse: MOT_DE_PASSE })).rejects.toThrow('Réservé au DRH');
+    const vue = await drhService.supprimerImage({ type: 'SIGNATURE', parAdmin: true, auteur: 'admin' });
+    expect(vue.signatureDeposeeLe).toBeNull();
+    expect(vue.cachetDeposeLe).not.toBeNull();
+  });
+
+  test('l\'intérimaire supprime sa signature, pas celle du titulaire ni le cachet', async () => {
+    await deposer();
+    const { agent, user } = await creerAgent();
+    await drhService.nommerInterim({ agentId: agent.idagents, dateDebut: jour(), dateFin: jour(3), parAdmin: true, ...admin });
+    const lui = { userId: user.idusers, agentId: agent.idagents, motDePasse: MOT_DE_PASSE, auteur: 'i' };
+    await drhService.deposerImage({ type: 'SIGNATURE', fichier: PNG, ...lui });
+    await expect(drhService.supprimerImage({ type: 'CACHET', ...lui })).rejects.toThrow('Seul le DRH titulaire');
+    expect((await drhService.supprimerImage({ type: 'SIGNATURE', ...lui })).etapesRequises).toEqual(['SIGNATURE']);
+    expect((await ProfilDrh.findByPk(1)).signature_path).not.toBeNull();
+  });
+});
+
 describe('profil DRH — agent existant', () => {
   const creerAgentLie = async (options = {}) => {
     const lie = await creerAgent();
